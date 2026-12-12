@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#152b3b" />
+    <title>量子电路仿真台</title>
+    <link rel="stylesheet" href="/assets/style.css" />
+    <script defer src="/assets/resonance.js"></script>
+    <script defer src="/assets/app.js"></script>
+  </head>
+  <body>
+    <aside class="sidebar">
+      <a class="brand" href="#setup"
+        ><span class="brand-icon"><i></i><i></i><i></i><i></i><i></i></span
+        ><span>量子电路仿真台</span></a
+      >
+      <p class="nav-title">模拟流程</p>
+      <nav aria-label="模拟流程">
+        <a href="#setup" data-nav="setup"
+          ><span class="num">01</span>模拟参数</a
+        >
+        <a href="#device" data-nav="device"
+          ><span class="num">02</span>器件固定参数</a
+        >
+        <a href="#results" data-nav="results"
+          ><span class="num">03</span>模拟结果</a
+        >
+      </nav>
+      <a
+        class="paper"
+        href="https://journals.aps.org/prl/abstract/10.1103/npr7-b7kq"
+        target="_blank"
+        rel="noopener"
+        >实验论文 ↗<small>Song 等 · 2025</small></a
+      >
+      <div class="side-foot"><span class="dot"></span>本机计算工作台</div>
+    </aside>
+    <div class="main">
+      <header class="top">
+        <span>超导量子电路 <b>/</b> <strong id="crumb">模拟参数</strong></span
+        ><span class="server" id="server" role="status"><i></i>连接中</span>
+      </header>
+      <main>
+        <div class="heading">
+          <div>
+            <div class="eyebrow" id="step">步骤 01 / 03</div>
+            <h1 id="title">模拟参数</h1>
+            <p id="subtitle">
+              选择线路模式、准备初态，并设置施加在源端的微波驱动。
+            </p>
+          </div>
+        </div>
+        <div id="alert" role="alert" hidden></div>
+        <div id="inputs" class="layout">
+          <section id="setup" class="stack" aria-label="模拟参数">
+            <article class="card">
+              <div class="cardhead">
+                <span class="icon" data-icon="layers"></span>
+                <h2>传输线模式</h2>
+              </div>
+              <p class="note">可多选。所选模型共用同一套器件与驱动参数。</p>
+              <div id="mode-options" class="modes"></div>
+            </article>
+            <article class="card">
+              <div class="cardhead">
+                <span class="icon" data-icon="wave"></span>
+                <h2>驱动与演化</h2>
+              </div>
+              <div class="switches" id="sweep-switch">
+                <button id="scan" type="button">扫频定位共振峰</button
+                ><button id="single" type="button">单频演化</button>
+              </div>
+              <div id="sweep-panel">
+                <div class="formgrid scanfields" id="sweep-fields"></div>
+                <p class="hint" id="grid-info"></p>
+              </div>
+              <div class="formgrid" id="drive-fields"></div>
+              <div class="field" id="initial-field"></div>
+            </article>
+            <details class="card advanced">
+              <summary>
+                <span class="icon" data-icon="sliders"></span>
+                <h2>数值截断与网格</h2>
+                <span class="chevron">⌄</span>
+              </summary>
+              <p class="note">
+                联合总激发数按两端能级序号与线路光子数之和计算。单模型交互维数上限为
+                400。保留反旋转项，零时刻开启持续余弦驱动。
+              </p>
+              <div class="formgrid" id="numerics"></div>
+            </details>
+          </section>
+          <section id="device" class="stack" aria-label="器件固定参数" hidden>
+            <article class="card">
+              <div class="cardhead"><h2>工作点标定</h2></div>
+              <p class="note">
+                默认五模按补充表 S2 的 4.743 和 4.698
+                吉赫校准两端静态跃迁。三、五、七模共用同一组器件参数。更改数值截断后不自动重拟合。切换预设会重置本页输入。
+              </p>
+              <div class="switches">
+                <button id="tuned" type="button">五模标定</button
+                ><button id="original" type="button">原始电路参数</button>
+              </div>
+              <p id="profile" class="hint"></p>
+            </article>
+            <div id="device-groups" class="stack"></div>
+          </section>
+          <aside class="right">
+            <div class="schematic">
+              <div class="schematic-title">
+                <span class="tiny-ring"></span>电路示意
+              </div>
+              <canvas
+                id="circuit"
+                aria-label="源端电容耦合到传输线，再经电容耦合到目标端"
+              ></canvas>
+              <div class="schematic-labels">
+                <span>源端</span><span>传输线</span><span>目标端</span>
+              </div>
+              <div class="schematic-foot">电容耦合 <i></i> 仅源端持续驱动</div>
+            </div>
+            <div class="card recap">
+              <div class="cardhead"><h2>本次配置</h2></div>
+              <dl id="recap"></dl>
+              <div id="cost"></div>
+              <button class="primary" id="next" type="button">
+                下一步：器件参数 <span>→</span></button
+              ><button class="secondary" id="back" type="button" hidden>
+                返回模拟参数
+              </button>
+            </div>
+          </aside>
+        </div>
+        <section id="results" hidden><div id="result-body"></div></section>
+      </main>
+    </div>
+    <noscript>请启用 JavaScript 运行本地模拟界面。</noscript>
+  </body>
+</html>

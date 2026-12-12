@@ -1,0 +1,58 @@
+{
+  "reference": "Song et al. supplementary Eq. (1) and Tables S1/S2",
+  "interpretation": "K4_B2 and K5_B3 use table frequencies as bare. The fitted case matches two dressed transitions.",
+  "levels": 4,
+  "mode_states": 4,
+  "mode_ids": [
+    12,
+    13,
+    14,
+    15,
+    16
+  ],
+  "K4_B2": {
+    "input_source_target_ghz": [
+      4.743,
+      4.698
+    ],
+    "dimension": 153,
+    "dressed_source_ghz": 4.743441887235944,
+    "dressed_target_ghz": 4.698905435980411,
+    "target_given_source_ghz": 4.699065041408103,
+    "overlaps": [
+      0.9750769353687285,
+      0.9744993349664145,
+      0.9534891423178012
+    ]
+  },
+  "K5_B3": {
+    "input_source_target_ghz": [
+      4.743,
+      4.698
+    ],
+    "dimension": 440,
+    "dressed_source_ghz": 4.743441873637725,
+    "dressed_target_ghz": 4.69890542298462,
+    "target_given_source_ghz": 4.699064911398008,
+    "overlaps": [
+      0.9750769275157775,
+      0.9744993279813864,
+      0.9534909111675901
+    ]
+  },
+  "fitted_K4_B2": {
+    "input_source_target_ghz": [
+      4.7425501917556065,
+      4.697072591935905
+    ],
+    "dimension": 153,
+    "dressed_source_ghz": 4.74300000000002,
+    "dressed_target_ghz": 4.6980000000000075,
+    "target_given_source_ghz": 4.698162223973252,
+    "overlaps": [
+      0.975157323198268,
+      0.9744050717471494,
+      0.9532919347859025
+    ]
+  }
+}
