@@ -27,6 +27,9 @@ class Examples(unittest.TestCase):
             self.assertEqual(max(grid, key=grid.get), r["peak_hz"])
             self.assertAlmostEqual(r["mean"], grid[r["peak_hz"]], places=10)
             for p in rows:
+                self.assertAlmostEqual(
+                    float(p["mean"]), float(p["mean_p1"]) + float(p["mean_leak"]), places=12
+                )
                 # Hz × 6 microseconds × 8 phases per cycle, rounded up for [0,T).
                 self.assertEqual(int(p["samples"]), (int(p["hz"]) * 48 + 999_999) // 1_000_000)
 
@@ -47,3 +50,12 @@ class Examples(unittest.TestCase):
             self.assertFalse(r["boundary"])
             self.assertEqual(max(r["samples"], key=lambda p: p["mean"])["hz"], r["maximum_hz"])
         self.assertEqual(controls["eight"]["maximum_hz"], controls["sixteen"]["maximum_hz"])
+
+    def test_tier_frequency_and_sampling_are_identical(self):
+        cases = load("tiers.json")
+        self.assertEqual([x["measurement"]["dimension"] for x in cases], [153, 454, 1126])
+        for case in cases:
+            m = case["measurement"]
+            self.assertEqual((m["hz"], m["samples"]), (4698000000, 225504))
+            self.assertLess(m["norm_drift"], 1e-6)
+            self.assertAlmostEqual(m["mean"], m["mean_p1"] + m["mean_leak"], places=12)

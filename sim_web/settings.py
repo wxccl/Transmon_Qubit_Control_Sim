@@ -4,9 +4,11 @@ import json
 import math
 
 ROOT = Path(__file__).resolve().parents[1]
-RUNS = ROOT / "runs"
-STANDARD = Path(__file__).with_name("device.json")
-BASE = json.loads(STANDARD.read_text(encoding="utf-8"))
+
+VERSION = "duffing-v3"
+RUNS = ROOT / "runs" / VERSION
+MAX_DIM = 1200
+BASE = json.loads(Path(__file__).with_name("device.json").read_text(encoding="utf8"))
 MODES = {"3": list(range(14, 17)), "5": list(range(12, 17)), "7": list(range(12, 19))}
 DEFAULT = dict(
     modes=["5"],
@@ -15,48 +17,34 @@ DEFAULT = dict(
     end=4.705,
     step=50,
     frequency=4.698,
-    charge=BASE["drive_charge_product_C"] / 1e-21,
+    drive_mhz=45.0,
+    phase_deg=0.0,
     duration=6,
     initial="excited",
     levels=4,
     mode_states=4,
     joint=4,
     photons=2,
-    cells=4096,
 )
+PRESETS = {"基础计算": [4, 4, 4, 2], "提高精度": [5, 4, 5, 3], "收敛核验": [6, 5, 6, 4]}
+
+FIELDS = []
 
 
-def device_field(key, label, unit, scale, group, low, high):
-    return dict(
-        key=key,
-        label=label,
-        unit=unit,
-        scale=scale,
-        group=group,
-        low=low,
-        high=high,
-        value=BASE[key] / scale,
+def field(key, label, unit, group, low, high):
+    FIELDS.append(
+        dict(key=key, label=label, unit=unit, group=group, low=low, high=high, value=BASE[key])
     )
 
 
-FIELDS = []
-for prefix, group in [("source", "源端量子比特"), ("target", "目标端量子比特")]:
-    for suffix, label, unit, scale, low, high in [
-        ("EJ_GHz", "约瑟夫森能量 ÷ 普朗克常数", "GHz", 1, 1, 50),
-        ("EC_reference_GHz", "充电能量 ÷ 普朗克常数", "GHz", 1, 0.05, 1),
-        ("coupling_capacitance_F", "与传输线的耦合电容", "fF", 1e-15, 0.01, 50),
-        ("CPW_delay_ns", "片上波导单程时间", "ps", 0.001, 1, 500),
-        ("CPW_Z_ohm", "片上波导阻抗", "Ω", 1, 10, 300),
-        ("bond_inductance_H", "键合线电感", "nH", 1e-9, 0, 10),
-    ]:
-        FIELDS.append(device_field(prefix + "_" + suffix, label, unit, scale, group, low, high))
-FIELDS += [
-    device_field("coax_length_m", "同轴电缆长度", "cm", 0.01, "同轴传输线", 5, 150),
-    device_field("coax_epsilon_relative", "相对介电常数", "", 1, "同轴传输线", 1, 15),
-    device_field("coax_inner_diameter_m", "内导体直径", "mm", 0.001, "同轴传输线", 0.05, 5),
-    device_field("coax_outer_inner_diameter_m", "外导体内径", "mm", 0.001, "同轴传输线", 0.1, 15),
-    device_field("drive_capacitance_F", "源端驱动端口电容", "fF", 1e-15, "驱动端口", 0.01, 30),
-]
+for side, label in [("source", "源端"), ("target", "目标端")]:
+    field(side + "_bare_ghz", label + "裸频率", "GHz", "端点参数", 1, 10)
+    field(side + "_alpha_mhz", label + "非谐系数", "MHz", "端点参数", -1000, 0)
+field("target_zpf_uv", "目标端零点电压（估计）", "μV", "电压换算", 0.001, 1000)
+for n in range(12, 19):
+    field(f"f{n}_ghz", "模式频率", "GHz", str(n), 0.1, 20)
+    field(f"gs{n}_mhz", "源端耦合", "MHz", str(n), 0, 300)
+    field(f"gt{n}_mhz", "目标端耦合幅值", "MHz", str(n), 0, 300)
 
 
 def validate(payload):
@@ -92,7 +80,8 @@ def validate(payload):
     for key, lo, hi, name in [
         ("frequency", 1, 10, "驱动频率"),
         ("duration", 0.01, 6, "演化时长"),
-        ("charge", 0, 50, "端口电荷幅值"),
+        ("drive_mhz", 0, 300, "源端驱动强度"),
+        ("phase_deg", -360, 360, "初相位"),
     ]:
         number(s[key], lo, hi, name)
     from decimal import Decimal
@@ -107,9 +96,6 @@ def validate(payload):
     ]:
         number(s[key], lo, hi, name, True)
         s[key] = int(s[key])
-    if s["cells"] not in (512, 1024, 2048, 4096):
-        raise ValueError("请选择支持的空间网格。")
-    s["cells"] = int(s["cells"])
     if type(s["sweep"]) is not bool:
         raise ValueError("请选择计算类型。")
     if not s["sweep"]:
@@ -123,22 +109,19 @@ def validate(payload):
         stride = int(s["step"]) * 1000
         if a % 1 or b % 1 or b <= a or (b - a) % stride or not 4 <= (b - a) / stride <= 400:
             raise ValueError("请使用整数赫兹的起止频率，区间须可被步长整除，共 5 至 401 点。")
-    cfg = BASE.copy()
+    from basis import dimension
+
+    for m in s["modes"]:
+        dim = dimension(len(MODES[m]), s["levels"], s["mode_states"], s["joint"], s["photons"])
+        if dim > MAX_DIM:
+            raise ValueError(f"{m} 模为 {dim} 维，超出 {MAX_DIM} 维限制，请降低截断。")
     for f in FIELDS:
-        value = d[f["key"]]
-        number(value, f["low"], f["high"], f["label"])
-        cfg[f["key"]] = BASE[f["key"]] if value == f["value"] else value * f["scale"]
-    if cfg["coax_outer_inner_diameter_m"] <= cfg["coax_inner_diameter_m"]:
-        raise ValueError("外导体内径必须大于内导体直径。")
+        number(d[f["key"]], f["low"], f["high"], f["label"])
     for side in ("source", "target"):
-        total = (1.602176634e-19) ** 2 / (
-            2 * 6.62607015e-34 * 1e9 * cfg[side + "_EC_reference_GHz"]
-        )
-        load = cfg[side + "_coupling_capacitance_F"] + (
-            cfg["drive_capacitance_F"] if side == "source" else 0
-        )
-        if load >= total:
-            raise ValueError("耦合电容及端口电容之和须小于对应端点总电容。")
-    cfg["drive_frequency_GHz"] = s["frequency"]
-    cfg["drive_charge_product_C"] = s["charge"] * 1e-21
-    return cfg
+        if (
+            d[side + "_bare_ghz"] * 1000
+            + (min(s["levels"] - 1, s["joint"]) - 1) * d[side + "_alpha_mhz"]
+            <= 0
+        ):
+            raise ValueError("所选 Duffing 能级的跃迁频率必须为正，请检查裸频率和非谐系数。")
+    return {**d, "drive_mhz": s["drive_mhz"], "phase_deg": s["phase_deg"]}

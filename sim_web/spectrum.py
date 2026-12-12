@@ -42,7 +42,17 @@ def measure(model, stop, hz, phases=8, tight=False):
         or not run["monodromy_unitarity_max_entry"] < 1e-8
     ):
         raise ArithmeticError(f"{hz} Hz 的传播精度检查未通过。")
-    return {"hz": hz, "mean": mean, "samples": run["geometric_sample_count"], "norm_drift": drift}
+    first, leak = (run["mean_observables"][k] for k in ("target_P1", "target_leak"))
+    if abs(first + leak - mean) > 1e-10:
+        raise ArithmeticError("目标布居分解校验失败")
+    return {
+        "hz": hz,
+        "mean": mean,
+        "mean_p1": first,
+        "mean_leak": leak,
+        "samples": run["geometric_sample_count"],
+        "norm_drift": drift,
+    }
 
 
 def refine(lo, hi, step, stop, sample):
@@ -128,7 +138,10 @@ def scan(model, settings, progress):
     stop = settings["duration"] * 1000
     count = (hi - lo) // step + 1
     completed = 0
-    workers = min(4, os.cpu_count() or 1)
+    workers = min(
+        4 if model["dimension"] < 410 else (2 if model["dimension"] < 600 else 1),
+        os.cpu_count() or 1,
+    )
     with ProcessPoolExecutor(
         max_workers=workers, initializer=initialize, initargs=(model, stop)
     ) as pool:

@@ -13,7 +13,7 @@ from urllib.request import ProxyHandler, build_opener
 
 from flask import Flask, abort, jsonify, request, send_file
 from werkzeug.serving import make_server
-from settings import DEFAULT, FIELDS, MODES, RUNS, validate
+from settings import DEFAULT, FIELDS, MODES, RUNS, validate, VERSION, MAX_DIM, PRESETS
 
 HERE = Path(__file__).resolve().parent
 app = Flask(__name__, static_folder=str(HERE / "static"), static_url_path="/assets")
@@ -42,7 +42,13 @@ def home():
 def settings():
     calibration = json.loads((HERE / "calibration.json").read_text(encoding="utf8"))
     return jsonify(
-        simulation=DEFAULT, fields=FIELDS, modes=MODES, calibration=calibration, version=2
+        simulation=DEFAULT,
+        fields=FIELDS,
+        modes=MODES,
+        calibration=calibration,
+        version=VERSION,
+        max_dim=MAX_DIM,
+        presets=PRESETS,
     )
 
 
@@ -118,7 +124,7 @@ def output(rid, kind):
     response = send_file(
         folder / name,
         as_attachment=kind == "download",
-        download_name="quantum-run-" + rid[:8] + ".zip" if kind == "download" else name,
+        download_name="duffing-run-" + rid[:8] + ".zip" if kind == "download" else name,
     )
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -126,7 +132,7 @@ def output(rid, kind):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int, default=8791)
+    parser.add_argument("--port", type=int, default=8792)
     parser.add_argument("--open", action="store_true")
     args = parser.parse_args()
     if args.open:
@@ -134,7 +140,7 @@ if __name__ == "__main__":
         try:
             with build_opener(ProxyHandler({})).open(url + "api/settings", timeout=1) as existing:
                 settings_data = json.load(existing)
-            if settings_data.get("modes") == MODES and settings_data.get("version") == 2:
+            if settings_data.get("modes") == MODES and settings_data.get("version") == VERSION:
                 webbrowser.open(url)
                 sys.exit(0)
         except (OSError, URLError, ValueError):

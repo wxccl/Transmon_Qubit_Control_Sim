@@ -8,7 +8,7 @@ for key in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS"):
     os.environ[key] = "1"
 
 from model import build, prepare
-from settings import BASE, MODES
+from settings import BASE, MODES, DEFAULT, PRESETS
 from spectrum import measure, initialize, evaluate
 
 HERE = Path(__file__).resolve().parent
@@ -27,8 +27,14 @@ def check(hz):
 
 def main():
     # Centers rounded from the baseline runs. No stored probabilities are used.
-    centers = {"5": 4698155000, "3": 4697792000, "7": 4697177000}
-    cfg = {**BASE, **json.loads((HERE / "calibration.json").read_text())["parameters"]}
+    summary = json.loads((HERE.parent / "examples" / "summary.json").read_text())
+    centers = {m: round(summary["calibrated_" + m]["peak_hz"] / 1000) * 1000 for m in MODES}
+    cfg = {
+        **BASE,
+        "drive_mhz": DEFAULT["drive_mhz"],
+        "phase_deg": DEFAULT["phase_deg"],
+        **json.loads((HERE / "calibration.json").read_text())["parameters"],
+    }
     out = HERE.parent / "examples" / "grid_audit.json"
     out.parent.mkdir(exist_ok=True)
     report = {}

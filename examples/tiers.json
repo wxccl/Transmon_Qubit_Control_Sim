@@ -1,0 +1,59 @@
+[
+  {
+    "tier": "\u57fa\u7840\u8ba1\u7b97",
+    "options": {
+      "levels": 4,
+      "bus_levels": 4,
+      "total_cutoff": 4,
+      "field_cap": 2
+    },
+    "measurement": {
+      "hz": 4698000000,
+      "mean": 0.4721704224357747,
+      "mean_p1": 0.47162471208474127,
+      "mean_leak": 0.0005457103510335203,
+      "samples": 225504,
+      "norm_drift": 1.4086953825653836e-11,
+      "dimension": 153,
+      "conditional_ghz": 4.698162223973249
+    }
+  },
+  {
+    "tier": "\u63d0\u9ad8\u7cbe\u5ea6",
+    "options": {
+      "levels": 5,
+      "bus_levels": 4,
+      "total_cutoff": 5,
+      "field_cap": 3
+    },
+    "measurement": {
+      "hz": 4698000000,
+      "mean": 0.47357370450600583,
+      "mean_p1": 0.4726242964529015,
+      "mean_leak": 0.0009494080531042936,
+      "samples": 225504,
+      "norm_drift": 6.144107445038571e-11,
+      "dimension": 454,
+      "conditional_ghz": 4.698162092566637
+    }
+  },
+  {
+    "tier": "\u6536\u655b\u6838\u9a8c",
+    "options": {
+      "levels": 6,
+      "bus_levels": 5,
+      "total_cutoff": 6,
+      "field_cap": 4
+    },
+    "measurement": {
+      "hz": 4698000000,
+      "mean": 0.47380382525945025,
+      "mean_p1": 0.47257452604512384,
+      "mean_leak": 0.0012292992143263018,
+      "samples": 225504,
+      "norm_drift": 4.866218539234524e-12,
+      "dimension": 1126,
+      "conditional_ghz": 4.6981620700602065
+    }
+  }
+]

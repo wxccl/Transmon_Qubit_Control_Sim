@@ -7,7 +7,7 @@ import traceback
 import zipfile
 from pathlib import Path
 
-from settings import MODES, validate
+from settings import MODES, validate, VERSION, MAX_DIM
 
 for key in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "OMP_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
     os.environ[key] = "1"
@@ -32,12 +32,11 @@ def simulate(folder):
     cfg = validate(payload)
     s = payload["simulation"]
     options = dict(
-        n_cells=s["cells"],
         levels=s["levels"],
         bus_levels=s["mode_states"],
         total_cutoff=s["joint"],
         field_cap=s["photons"],
-        max_dimension=400,
+        max_dimension=MAX_DIM,
     )
     results = []
     with threadpool_limits(limits=1):
@@ -54,8 +53,8 @@ def simulate(folder):
 
             progress(f"正在构建 {key} 模电路与电压算符")
             dim = dimension(len(ids), s["levels"], s["mode_states"], s["joint"], s["photons"])
-            if dim > 400:
-                raise ValueError(f"{key} 模配置产生 {dim} 个基矢，超出交互求解上限 400。请减小截断或减少模式。")
+            if dim > MAX_DIM:
+                raise ValueError(f"{key} 模配置产生 {dim} 个基矢，超出交互求解上限 {MAX_DIM}。请减小截断或减少模式。")
             model = build(cfg, ids, **options)
             spec = prepare(model, s["initial"])
             overlap = spec["overlaps"][model["metadata"]["initial_label"]]
@@ -67,7 +66,7 @@ def simulate(folder):
                 with (folder / ("spectrum" + key + ".csv")).open(
                     "w", newline="", encoding="utf8"
                 ) as fp:
-                    writer = csv.DictWriter(fp, fieldnames=["hz", "mean", "samples", "norm_drift"])
+                    writer = csv.DictWriter(fp, fieldnames=list(spectrum["points"][0]))
                     writer.writeheader()
                     writer.writerows(spectrum["points"])
                 if spectrum["peak_hz"] is not None:
@@ -90,25 +89,44 @@ def simulate(folder):
             if (
                 r["trajectory_check"]["max_raw_norm_drift"] >= 1e-6
                 or r["monodromy_unitarity_max_entry"] >= 1e-8
+                or r["front_check"]["state_error_vs_periodic"] >= 1e-7
             ):
                 raise ArithmeticError("演化精度检查未通过。")
             with np.load(r["trajectory_file"]) as z:
                 t = z["cycle_times_ns"] / 1000
                 p = z["target_Pexc_cycle_average"]
+                first = z["target_P1_cycle_average"]
+                leak = z["target_leak_cycle_average"]
+                if np.max(abs(p - first - leak)) > 1e-10:
+                    raise ArithmeticError("布居校验失败")
                 v = z["target_voltage_envelope_v"] * 1e6
                 tf = z["front_times_ns"]
                 dp = z["front_delta_target_Pexc"]
+                dp1 = z["front_target_P1"] - z["front_off_target_P1"]
+                dleak = z["front_target_leak"] - z["front_off_target_leak"]
                 dv = z["front_delta_target_voltage_v"] * 1e6
             for name, names, cols in [
                 (
                     "time",
-                    ("time_us", "target_non_ground_cycle_mean", "target_voltage_envelope_uV"),
-                    (t, p, v),
+                    (
+                        "time_us",
+                        "target_non_ground_cycle_mean",
+                        "target_voltage_envelope_uV",
+                        "target_p1_mean",
+                        "target_leak_mean",
+                    ),
+                    (t, p, v, first, leak),
                 ),
                 (
                     "front",
-                    ("time_ns", "signed_delta_target_non_ground", "signed_delta_target_voltage_uV"),
-                    (tf, dp, dv),
+                    (
+                        "time_ns",
+                        "signed_delta_target_non_ground",
+                        "signed_delta_target_voltage_uV",
+                        "signed_delta_target_p1",
+                        "signed_delta_target_leak",
+                    ),
+                    (tf, dp, dv, dp1, dleak),
                 ),
             ]:
                 with (folder / (name + key + ".csv")).open(
@@ -127,6 +145,10 @@ def simulate(folder):
                     spectrum=spectrum,
                     circuit=model["metadata"],
                     mean=r["target_Pexc_on_mean"],
+                    mean_p1=r["mean_observables"]["target_P1"],
+                    mean_leak=r["mean_observables"]["target_leak"],
+                    first=first.tolist(),
+                    leakage=leak.tolist(),
                     initial_probability=r["target_Pexc_off"],
                     overlap=overlap,
                     max_probability=float(max(p)),
@@ -142,7 +164,7 @@ def simulate(folder):
                     front_voltage=dv.tolist(),
                 )
             )
-    shared = {k: v for k, v in cfg.items() if k != "drive_frequency_GHz"}
+    shared = cfg
     save(
         folder / "circuit.json",
         {
@@ -150,7 +172,7 @@ def simulate(folder):
             "evolution_frequencies_GHz": {m["model"]: m["frequency"] for m in results},
         },
     )
-    save(folder / "result.json", dict(input=payload, models=results))
+    save(folder / "result.json", dict(version=VERSION, input=payload, models=results))
     with zipfile.ZipFile(folder / "data.zip", "w", zipfile.ZIP_DEFLATED) as archive:
         for name in ("input.json", "circuit.json", "result.json"):
             archive.write(folder / name, name)

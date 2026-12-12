@@ -7,13 +7,13 @@ from threadpoolctl import threadpool_limits
 from model import build, prepare
 from settings import BASE, MODES
 
-KEYS = ("source_EJ_GHz", "target_EJ_GHz")
+KEYS = ("source_bare_ghz", "target_bare_ghz")
 OBS = ("source_ghz", "target_ghz", "source_alpha_mhz", "target_alpha_mhz")
 TARGET = np.array([4743.0, 4698.0, -237.0, -226.0])
 
 
 def diagnostics(config, key):
-    model = build(config, MODES[key])
+    model = build({**config, "drive_mhz": 0.0, "phase_deg": 0.0}, MODES[key])
     spec = prepare(model, "ground")
     return {
         **spec,
@@ -34,7 +34,7 @@ def fit(base):
     solution = least_squares(
         residual,
         [base[k] for k in KEYS],
-        bounds=([12] * 2, [18] * 2),
+        bounds=([4] * 2, [5] * 2),
         x_scale="jac",
         diff_step=1e-5,
         xtol=1e-12,
@@ -58,11 +58,10 @@ def main():
                 "mode_states": 4,
                 "joint": 4,
                 "photons": 2,
-                "cells": 4096,
             },
             "parameters": parameters,
         }
-        for name, cfg in [("original", BASE), ("calibrated", {**BASE, **parameters})]:
+        for name, cfg in [("unfitted", BASE), ("calibrated", {**BASE, **parameters})]:
             report[name] = {k: diagnostics(cfg, k) for k in MODES}
             for k, diag in report[name].items():
                 print(name, k, *[diag[x] for x in OBS], diag["target_given_source_ghz"])

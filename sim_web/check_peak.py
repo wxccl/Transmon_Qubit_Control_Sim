@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 from concurrent.futures import ProcessPoolExecutor
 from model import build, prepare
-from settings import BASE, MODES
+from settings import BASE, MODES, DEFAULT, PRESETS
 from spectrum import measure
 
 HERE = Path(__file__).resolve().parent
@@ -16,7 +16,12 @@ HERE = Path(__file__).resolve().parent
 
 def compute(case):
     options, phases, hz = case
-    cfg = {**BASE, **json.loads((HERE / "calibration.json").read_text())["parameters"]}
+    cfg = {
+        **BASE,
+        "drive_mhz": DEFAULT["drive_mhz"],
+        "phase_deg": DEFAULT["phase_deg"],
+        **json.loads((HERE / "calibration.json").read_text())["parameters"],
+    }
     m = build(cfg, MODES["5"], **options)
     spec = prepare(m, "excited")
     result = measure(m, 6000, hz, phases=phases, tight=True)
@@ -25,13 +30,19 @@ def compute(case):
 
 
 def main():
+    center = json.loads((HERE.parent / "examples" / "summary.json").read_text())["calibrated_5"][
+        "peak_hz"
+    ]
+    center = round(center / 500) * 500
+    narrow = range(center - 6000, center + 6001, 500)
+    wide = range(center - 120000, center + 120001, 10000)
     cases = [
-        ("eight", {}, 8, range(4698148000, 4698161001, 500)),
-        ("sixteen", {}, 16, range(4698148000, 4698161001, 500)),
-        ("levels5", {"levels": 5}, 8, range(4698135000, 4698175001, 5000)),
-        ("joint5", {"total_cutoff": 5}, 8, range(4698035000, 4698175001, 5000)),
-        ("photons3", {"field_cap": 3}, 8, range(4698035000, 4698175001, 5000)),
-        ("mesh2048", {"n_cells": 2048}, 8, range(4698135000, 4698175001, 5000)),
+        ("eight", {}, 8, narrow),
+        ("sixteen", {}, 16, narrow),
+        ("levels5", {"levels": 5}, 8, wide),
+        ("joint5", {"total_cutoff": 5}, 8, wide),
+        ("photons3", {"field_cap": 3}, 8, wide),
+        ("higher", dict(levels=5, bus_levels=4, total_cutoff=5, field_cap=3), 8, wide),
     ]
     report = {}
     with ProcessPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
@@ -56,6 +67,18 @@ def main():
             out = HERE.parent / "examples" / "peak_checks.json"
             out.parent.mkdir(exist_ok=True)
             out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
+
+    # Same drive, duration, basis parameters and calibrated bare frequencies.
+    # A comparison at one fixed frequency is not a proof of peak convergence.
+    by_tier = []
+    for tier, settings in PRESETS.items():
+        options = dict(zip(("levels", "bus_levels", "total_cutoff", "field_cap"), settings))
+        value = compute((options, 8, 4698000000))
+        print(tier, value, flush=True)
+        by_tier.append(dict(tier=tier, options=options, measurement=value))
+    (HERE.parent / "examples" / "tiers.json").write_text(
+        json.dumps(by_tier, indent=2) + "\n", encoding="utf8"
+    )
 
 
 if __name__ == "__main__":

@@ -6,7 +6,11 @@ import numpy as np
 from scipy.linalg import eigh
 from scipy.optimize import linear_sum_assignment, root
 from threadpoolctl import threadpool_limits
-from circuit import TABLE_F, TABLE_GS, TABLE_GT
+
+# Independent transcription of Song et al., Table S1, modes 12 through 16.
+TABLE_F = np.array([3.686, 3.984, 4.286, 4.586, 4.886])
+TABLE_GS = np.array([11.6, 12.2, 13.2, 14.9, 15.7])
+TABLE_GT = np.array([10.4, 11.7, 12.5, 14.0, 15.2])
 
 HERE = Path(__file__).resolve().parent
 TARGET = np.array([4.743, 4.698])
@@ -14,7 +18,7 @@ ALPHA = np.array([-0.237, -0.226])
 
 
 def spectrum(f01, cutoff=4, field_cap=2):
-    # Direct matrix elements in the occupation basis, no charge-circuit code.
+    # Direct matrix elements in the occupation basis, independent of the web solver.
     states = [
         s for s in product(range(4), repeat=7) if sum(s) <= cutoff and sum(s[1:-1]) <= field_cap
     ]

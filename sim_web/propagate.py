@@ -17,7 +17,7 @@ from scipy.integrate import solve_ivp
 from scipy.linalg import eig
 from scipy.sparse import csr_matrix, diags, eye, issparse
 
-VERSION = "physical-cosine-grid-v2"
+from settings import VERSION
 
 
 def _sha(path):
@@ -67,13 +67,13 @@ def _diagonal(value, dim, name):
     return d.real
 
 
-def _fingerprint(hamiltonian, drive_cos, explicit_v, voltage, initial, diagonals):
+def _fingerprint(hamiltonian, drive_cos, phase_rad, voltage, initial, diagonals):
     digest = hashlib.sha256()
     for a in (hamiltonian, drive_cos, voltage):
         for x in (a.data, a.indices, a.indptr, np.array(a.shape, dtype=np.int64)):
             digest.update(np.ascontiguousarray(x).tobytes())
     digest.update(np.ascontiguousarray(initial).tobytes())
-    digest.update(np.float64(explicit_v).tobytes())
+    digest.update(np.float64(phase_rad).tobytes())
     for name in sorted(diagonals):
         digest.update(name.encode("utf8"))
         digest.update(np.ascontiguousarray(diagonals[name]).tobytes())
@@ -108,14 +108,13 @@ def run(
     result_dir=None,
     label=None,
     force=False,
-    coefficient_discard_bound=0.0,
     wall_time_limit_s=None,
     verbose=True,
 ):
     """Run one frequency and save raw moments and finite-time means.
 
-    H/h = H_ghz + drive_cos_ghz cos(2 pi fd t), in GHz.
-    The physical drive includes induced terms at the target and on the line.
+    H/h = H_ghz + drive_cos_ghz cos(2 pi fd t + phase_rad), in GHz.
+    The effective drive acts only on the source.
 
     The returned mean is the exact geometric sum on the stated phase grid
     0 <= t < stop_ns. It is a finite-time phase-grid mean, not a steady state.
@@ -154,7 +153,7 @@ def run(
     model_metadata = mod.get("metadata")
     if initial_residual > 1e-9:
         raise ValueError("Input is not a stationary state")
-    fingerprint = _fingerprint(H, A, mod["target_voltage_explicit_cosine_v"], V, initial, diagonals)
+    fingerprint = _fingerprint(H, A, mod["phase_rad"], V, initial, diagonals)
     signature = dict(
         version=VERSION,
         fd_ghz=fd,
@@ -166,7 +165,6 @@ def run(
         trajectory_cycle_stride=trajectory_cycle_stride,
         max_step_ns=float(max_step_ns),
         rtol=float(rtol),
-        coefficient_discard_bound=float(coefficient_discard_bound),
         model_fingerprint=fingerprint,
         runner_sha256=_sha(__file__),
     )
@@ -199,17 +197,23 @@ def run(
 
     def action(t, p):
         check_deadline()
-        return -1j * (h @ p + np.cos(omega * t) * (DA @ p))
+        return -1j * (h @ p + np.cos(omega * t + mod["phase_rad"]) * (DA @ p))
 
     def rhs_matrix(t, p):
         return action(t, p.reshape(dim, dim)).ravel()
 
     offsets = np.arange(phase_count, dtype=float) * period / phase_count
-    events = np.r_[offsets, period]
+    # Pi=(-1)^N commutes with H0 and anticommutes with the local drive.
+    # At zero phase, real H also implies U(T/2-t)=Pi U(t)* Pi U(T/2).
+    split = (
+        4 if mod["phase_rad"] == 0 and phase_count % 4 == 0 else (2 if phase_count % 2 == 0 else 1)
+    )
+    n = phase_count // split
+    events = np.arange(n + 1) * period / phase_count
     phase_start = time.perf_counter()
     solution = solve_ivp(
         rhs_matrix,
-        (0, period),
+        (0, events[-1]),
         np.eye(dim, dtype=complex).ravel(),
         method="DOP853",
         rtol=rtol,
@@ -219,22 +223,24 @@ def run(
     )
     if not solution.success:
         raise RuntimeError(solution.message)
-    F = solution.y[:, -1].reshape(dim, dim)
+    blocks = [solution.y[:, i].reshape(dim, dim) for i in range(n + 1)]
+    parity = 1 - 2 * (mod["states"].sum(axis=1) % 2)
+
+    def reflect(u):
+        return parity[:, None] * u * parity[None, :]
+
+    if split == 4:
+        half = reflect(blocks[-1].T) @ blocks[-1]
+        blocks.extend([reflect(blocks[i].conj()) @ half for i in range(n - 1, 0, -1)])
+        blocks.append(half)
+    if split >= 2:
+        half = blocks[-1]
+        blocks.extend([reflect(blocks[i]) @ half for i in range(1, phase_count // 2 + 1)])
+    F = blocks[-1]
     eigenvalues, W = eig(F, check_finite=False)
     coefficients = np.linalg.solve(W, initial)
     unitarity_entry = float(np.max(abs(F.conj().T @ F - np.eye(dim))))
     modulus_error = float(max(abs(abs(eigenvalues) - 1), default=0.0))
-    discarded_bound = 0.0
-    if coefficient_discard_bound > 0:
-        order = np.argsort(abs(coefficients) * np.linalg.norm(W, axis=0))
-        costs = abs(coefficients[order]) * np.linalg.norm(W[:, order], axis=0)
-        discarded = order[np.cumsum(costs) <= coefficient_discard_bound]
-        keep = np.ones(dim, dtype=bool)
-        keep[discarded] = False
-        discarded_bound = float(np.sum(costs[: len(discarded)]))
-        eigenvalues = eigenvalues[keep]
-        W = W[:, keep]
-        coefficients = coefficients[keep]
     active = len(coefficients)
     ratio = eigenvalues.conj()[:, None] * eigenvalues[None, :]
     weights = coefficients.conj()[:, None] * coefficients[None, :]
@@ -246,7 +252,7 @@ def run(
     counts = shared_phase_counts(fd, stop_ns, phase_count)
     for i, offset in enumerate(offsets):
         check_deadline()
-        P = solution.y[:, i].reshape(dim, dim)
+        P = blocks[i]
         PW = P @ W
         count = int(counts[i])
         S = geom_sum(ratio, 0, count) * weights
@@ -258,10 +264,7 @@ def run(
         phase_counts.append(count)
         phases.append(PW)
     means = {key: value / sample_count for key, value in totals.items()}
-    means["target_voltage_operator_v"] = total_voltage / sample_count
-    means["target_voltage_v"] = means["target_voltage_operator_v"] + float(
-        mod["target_voltage_explicit_cosine_v"] * (counts @ np.cos(omega * offsets)) / sample_count
-    )
+    means["target_voltage_v"] = total_voltage / sample_count
     off = {key: float(np.vdot(initial, d * initial).real) for key, d in diagonals.items()}
     off["target_voltage_v"] = float(np.vdot(initial, V @ initial).real)
     periodic_seconds = time.perf_counter() - phase_start
@@ -293,14 +296,11 @@ def run(
         arrays["times_ns"] = tt
         for key, parts in records.items():
             arrays[key] = np.concatenate(parts)[order]
-        explicit = mod["target_voltage_explicit_cosine_v"]
-        arrays["target_voltage_v"] += explicit * np.cos(omega * tt)
         if phase_count >= 4:
             complete = min(len(part) for part in records["target_voltage_v"])
             voltage_phase = np.stack(
                 [part[:complete] for part in records["target_voltage_v"]], axis=1
             )
-            voltage_phase += explicit * np.cos(2 * np.pi * np.arange(phase_count) / phase_count)
             fundamental = (
                 2
                 / phase_count
@@ -311,9 +311,10 @@ def run(
             arrays["target_voltage_carrier_i_v"] = fundamental.real
             arrays["target_voltage_carrier_q_v"] = -fundamental.imag
             arrays["target_voltage_envelope_v"] = abs(fundamental)
-            arrays["target_Pexc_cycle_average"] = np.mean(
-                np.stack([part[:complete] for part in records["target_Pexc"]], axis=1), axis=1
-            )
+            for key in ("target_Pexc", "target_P1", "target_leak"):
+                arrays[key + "_cycle_average"] = np.mean(
+                    np.stack([part[:complete] for part in records[key]], axis=1), axis=1
+                )
         arrays["delta_target_Pexc"] = arrays["target_Pexc"] - off["target_Pexc"]
         arrays["delta_target_voltage_v"] = arrays["target_voltage_v"] - off["target_voltage_v"]
         trajectory_checks = dict(
@@ -377,9 +378,6 @@ def run(
             arrays["front_" + key] = d @ (abs(psi) ** 2)
             arrays["front_off_" + key] = d @ (abs(direct_off.y) ** 2)
         arrays["front_target_voltage_v"] = np.sum(psi.conj() * (V @ psi), axis=0).real
-        arrays["front_target_voltage_v"] += mod["target_voltage_explicit_cosine_v"] * np.cos(
-            omega * front
-        )
         arrays["front_off_target_voltage_v"] = np.sum(
             direct_off.y.conj() * (V @ direct_off.y), axis=0
         ).real
@@ -432,11 +430,11 @@ def run(
         dimension=dim,
         model_metadata=model_metadata,
         source_only=True,
-        source_port="physical capacitive port",
+        source_port="local source quadrature",
         fd_ghz=fd,
         rise_ns=0.0,
         turn_off_time_ns=None,
-        initial_state_continuous_in_charge_gauge=True,
+        phase_rad=mod["phase_rad"],
         initial_norm=initial_norm,
         initial_eigenstate_residual_GHz=initial_residual,
         mean_interval_ns=[0.0, stop_ns],
@@ -453,8 +451,9 @@ def run(
         monodromy_unitarity_max_entry=unitarity_entry,
         eigenvalue_modulus_max_error=modulus_error,
         period_nfev=int(solution.nfev),
+        period_symmetry_factor=split,
         periodic_active_states=active,
-        coefficient_discard_triangle_bound=discarded_bound,
+        coefficient_discard_triangle_bound=0.0,
         norms_never_divided_out=True,
         probabilities_never_clipped=True,
         trajectory_check=trajectory_checks,
@@ -463,7 +462,7 @@ def run(
         trajectory_sha256=_sha(arrays_path) if arrays_path else None,
         periodic_and_mean_seconds=periodic_seconds,
         elapsed_seconds=time.perf_counter() - started,
-        quality="Finite supplied parent only; local levels, field occupation, phase quadrature, mode and spatial cutoffs require independent controls",
+        quality="Finite supplied parent only; local levels, field occupation, phase quadrature, and mode cutoffs require independent controls",
     )
     if destination:
         _json(destination, result)

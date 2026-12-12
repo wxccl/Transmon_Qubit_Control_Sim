@@ -10,13 +10,13 @@ from threadpoolctl import threadpool_limits
 
 HERE = Path(__file__).resolve().parents[1] / "sim_web"
 sys.path.insert(0, str(HERE))
-import circuit, model, paper_check, propagate, sampling, settings, spectrum, server
+import model, paper_check, propagate, sampling, settings, spectrum, server
 from unittest.mock import patch
 from zipfile import ZipFile
 from io import BytesIO
 
 CAL = json.loads((HERE / "calibration.json").read_text(encoding="utf8"))
-CONFIG = {**settings.BASE, **CAL["parameters"]}
+CONFIG = {**settings.BASE, **CAL["parameters"], "drive_mhz": 45.0, "phase_deg": 0.0}
 
 
 def payload():
@@ -31,26 +31,50 @@ class Physics(unittest.TestCase):
     def setUpClass(cls):
         cls.enterClassContext(threadpool_limits(limits=1))
 
-    def test_full_inverse_and_line(self):
-        net = circuit.assemble(circuit.ParentConfig(**CONFIG), 128)
-        self.assertLess(net["checks"]["complete_C_inverse_max_error"], 3e-13)
-        modes = circuit.line_modes(net, 128)
-        self.assertLess(modes["field_C_orthonormality_max_error"], 1e-11)
-        np.testing.assert_array_equal(
-            np.sign(modes["target_g_signed_MHz"][:18]), (-1.0) ** np.arange(1, 19)
-        )
-        # The floating-line constant coordinate is needed for exact recovery.
-        beta = net["physical"]["beta"]
-        w = beta[:, None] * modes["endpoint_u_per_sqrt_F"]
-        w0 = beta / np.sqrt(net["field_S_diagonal_F"].sum())
-        full = (
-            np.diag(1 / net["physical"]["junction_clamped_total_capacitance_F"])
-            + np.outer(w0, w0)
-            + w @ w.T
-        )
-        np.testing.assert_allclose(
-            full / 1e13, np.diag(net["Mqq_per_F"]) / 1e13, rtol=0, atol=2e-13
-        )
+    def test_table_conventions_and_counter_rotating(self):
+        m = model.build(CONFIG, settings.MODES["5"])
+
+        def idx(s, t, mode=None):
+            a = np.zeros(7, np.int8)
+            a[0] = s
+            a[-1] = t
+            if mode is not None:
+                a[mode - 11] = 1
+            return m["index"][a.tobytes()]
+
+        h = m["H_ghz"]
+        for j, n in enumerate(range(12, 17)):
+            gs, gt = paper_check.TABLE_GS[j] * 0.001, (-1) ** n * paper_check.TABLE_GT[j] * 0.001
+            self.assertAlmostEqual(h[idx(0, 0, n), idx(0, 0, n)], paper_check.TABLE_F[j])
+            self.assertAlmostEqual(h[idx(1, 0, n), idx(0, 0)], gs)
+            self.assertAlmostEqual(h[idx(0, 1, n), idx(0, 0)], gt)
+            self.assertAlmostEqual(h[idx(1, 0), idx(0, 0, n)], gs)
+            self.assertAlmostEqual(h[idx(0, 1), idx(0, 0, n)], gt)
+            self.assertAlmostEqual(h[idx(2, 0), idx(1, 0, n)], gs * np.sqrt(2))
+        self.assertEqual(h[idx(1, 0), idx(0, 1)], 0)
+        self.assertAlmostEqual(h[idx(2, 0), idx(2, 0)] - 2 * h[idx(1, 0), idx(1, 0)], -0.237)
+        self.assertAlmostEqual(h[idx(0, 2), idx(0, 2)] - 2 * h[idx(0, 1), idx(0, 1)], -0.226)
+        a = m["drive_cos_ghz"].tocoo()
+        np.testing.assert_array_equal(m["states"][a.row, 1:], m["states"][a.col, 1:])
+        self.assertAlmostEqual(m["drive_cos_ghz"][idx(1, 0), idx(0, 0)], 0.045)
+        self.assertAlmostEqual(m["target_voltage_v"][idx(0, 1), idx(0, 0)], 4.36e-6)
+        # Exchange is allowed even when naively multiplying projected Xs loses the edge.
+        m = model.build(CONFIG, [15], total_cutoff=1)
+        i, j = [m["index"][np.array(x, np.int8).tobytes()] for x in [[1, 0, 0], [0, 1, 0]]]
+        self.assertAlmostEqual(m["H_ghz"][i, j], 0.0149)
+
+    def test_all_three_truncation_presets(self):
+        for values, size in zip(settings.PRESETS.values(), [153, 454, 1126]):
+            d = payload()
+            d["simulation"].update(dict(zip(["levels", "mode_states", "joint", "photons"], values)))
+            cfg = settings.validate(d)
+            self.assertEqual(cfg, CONFIG)
+            from basis import dimension
+
+            self.assertEqual(dimension(5, *values), size)
+        d["simulation"]["modes"] = ["7"]
+        with self.assertRaises(ValueError):
+            settings.validate(d)
 
     def test_static_anchor(self):
         m = model.build(CONFIG, settings.MODES["5"])
@@ -63,11 +87,14 @@ class Physics(unittest.TestCase):
             [r["source_ghz"], r["target_ghz"]], [4.743, 4.698], rtol=0, atol=5e-8
         )
         self.assertGreater(r["overlaps"]["10"], 0.9)
-        self.assertAlmostEqual(r["target_given_source_ghz"], 4.69815638, places=6)
-        self.assertAlmostEqual(
-            m["metadata"]["source_local_drive_cosine_ghz"], -0.04484562, places=7
+        reference = paper_check.spectrum(
+            np.array([CONFIG["source_bare_ghz"], CONFIG["target_bare_ghz"]])
         )
-        self.assertFalse(m["metadata"]["rotating_wave_approximation"])
+        self.assertAlmostEqual(
+            r["target_given_source_ghz"], reference["target_given_source_ghz"], places=11
+        )
+        self.assertAlmostEqual(r["conditional_shift_khz"], 162.224, places=3)
+        self.assertFalse(m["metadata"]["coupling_and_drive_RWA"])
         s = np.zeros(7, np.int8)
         ground = m["index"][s.tobytes()]
         s[0] = s[1] = 1
@@ -85,18 +112,26 @@ class Physics(unittest.TestCase):
             sampling.frequency_hz(4.6980000001)
 
     def test_drive_and_voltage(self):
-        args = dict(n_cells=512, levels=2, bus_levels=2, total_cutoff=2, field_cap=1)
-        m = model.build(CONFIG, settings.MODES["3"], **args)
+        for deg, label in ((0, "excited"), (53, "ground"), (-90, "excited")):
+            with self.subTest(phase=deg, initial=label):
+                self.compare_direct(deg, label)
+
+    def compare_direct(self, deg, label):
+        args = dict(levels=3, bus_levels=2, total_cutoff=3, field_cap=1)
+        m = model.build({**CONFIG, "phase_deg": deg}, settings.MODES["3"], **args)
         m2 = model.build(
-            {**CONFIG, "drive_charge_product_C": CONFIG["drive_charge_product_C"] * 2},
+            {**CONFIG, "drive_mhz": CONFIG["drive_mhz"] * 2, "target_zpf_uv": 8.72},
             settings.MODES["3"],
-            **args
+            **args,
         )
         np.testing.assert_array_equal(m2["H_ghz"].toarray(), m["H_ghz"].toarray())
         np.testing.assert_allclose(
             m2["drive_cos_ghz"].toarray(), 2 * m["drive_cos_ghz"].toarray(), atol=1e-15
         )
-        model.prepare(m, "excited")
+        np.testing.assert_allclose(
+            m2["target_voltage_v"].toarray(), 2 * m["target_voltage_v"].toarray(), atol=1e-20
+        )
+        model.prepare(m, label)
         fd = 4.698154634
         # Independent direct integration including absolute H, not shifted by E_initial.
         with tempfile.TemporaryDirectory() as folder:
@@ -111,7 +146,10 @@ class Physics(unittest.TestCase):
                     return (
                         -2j
                         * np.pi
-                        * (m["H_ghz"] @ state + np.cos(omega * x) * (m["drive_cos_ghz"] @ state))
+                        * (
+                            m["H_ghz"] @ state
+                            + np.cos(omega * x + np.deg2rad(deg)) * (m["drive_cos_ghz"] @ state)
+                        )
                     )
 
                 sol = solve_ivp(
@@ -126,9 +164,13 @@ class Physics(unittest.TestCase):
                 )
                 self.assertTrue(sol.success)
                 pe = (m["states"][:, -1] > 0) @ (abs(sol.y) ** 2)
-                voltage = np.sum(sol.y.conj() * (m["target_voltage_v"] @ sol.y), axis=0).real + m[
-                    "target_voltage_explicit_cosine_v"
-                ] * np.cos(omega * t)
+                voltage = np.sum(sol.y.conj() * (m["target_voltage_v"] @ sol.y), axis=0).real
+                np.testing.assert_allclose(z["target_Pexc"], pe, atol=2e-12, rtol=0)
+                leakage = (m["states"][:, -1] >= 2) @ (abs(sol.y) ** 2)
+                np.testing.assert_allclose(z["target_leak"], leakage, atol=2e-12, rtol=0)
+                np.testing.assert_allclose(
+                    z["target_P1"] + z["target_leak"], pe, atol=2e-12, rtol=0
+                )
                 np.testing.assert_allclose(z["target_voltage_v"], voltage, rtol=0, atol=2e-16)
                 self.assertAlmostEqual(rec["target_Pexc_on_mean"], np.mean(pe), places=11)
                 self.assertAlmostEqual(
@@ -137,14 +179,22 @@ class Physics(unittest.TestCase):
                 self.assertLess(rec["front_check"]["state_error_vs_periodic"], 1e-9)
                 self.assertAlmostEqual(
                     z["front_delta_target_voltage_v"][0],
-                    m["target_voltage_explicit_cosine_v"],
+                    0.0,
                     delta=1e-19,
                 )
 
+    def test_integer_frequencies_and_disconnected_target(self):
+        data = payload()
+        for i, n in enumerate(settings.MODES["3"]):
+            data["device"][f"f{n}_ghz"] = 3 + i
+            data["device"][f"gt{n}_mhz"] = 0
+        m = model.build(settings.validate(data), settings.MODES["3"])
+        model.prepare(m, "excited")
+        rec = spectrum.measure(m, 6000, 4698000000)
+        self.assertLess(abs(rec["mean"]), 1e-12)
+
     def test_zero_drive(self):
-        m = model.build(
-            {**CONFIG, "drive_charge_product_C": 0}, settings.MODES["3"], levels=2, n_cells=512
-        )
+        m = model.build({**CONFIG, "drive_mhz": 0}, settings.MODES["3"], levels=2)
         model.prepare(m, "ground")
         with tempfile.TemporaryDirectory() as folder:
             r = propagate.run(4.698, m, stop_ns=5.0, front_ns=0.5, result_dir=folder, verbose=False)
@@ -173,12 +223,15 @@ class Physics(unittest.TestCase):
 
     def test_web_inputs(self):
         cfg = settings.validate(payload())
-        self.assertEqual(cfg["source_EJ_GHz"], CONFIG["source_EJ_GHz"])
+        self.assertEqual(cfg["source_bare_ghz"], CONFIG["source_bare_ghz"])
         with server.app.test_client() as client:
             self.assertEqual(client.get("/api/settings").status_code, 200)
             for key, val in [
                 ("step", 41),
-                ("charge", float("nan")),
+                ("drive_mhz", float("nan")),
+                ("phase_deg", 361),
+                ("charge", 2),
+                ("cells", 512),
                 ("modes", ["5", "5"]),
                 ("frequency", 4.6980000001),
             ]:
@@ -200,12 +253,11 @@ class Physics(unittest.TestCase):
             mode_states=2,
             joint=2,
             photons=1,
-            cells=512,
             duration=0.01,
             start=4.6979,
             end=4.6981,
             step=50,
-            charge=0,
+            drive_mhz=0,
         )
         with tempfile.TemporaryDirectory() as tmp, patch.object(
             server, "RUNS", Path(tmp)
@@ -219,6 +271,9 @@ class Physics(unittest.TestCase):
                 entry = response.json["models"][0]
                 self.assertEqual(entry["spectrum"]["status"], "flat")
                 self.assertEqual(len(entry["front_time"]), 401)
+                self.assertEqual(response.json["version"], "duffing-v3")
+                np.testing.assert_allclose(entry["probability"], entry["first"], atol=1e-10)
+                self.assertEqual(max(entry["leakage"]), 0)
             with client.get(path + "download") as response, ZipFile(BytesIO(response.data)) as z:
                 self.assertIsNone(z.testzip())
                 self.assertTrue(

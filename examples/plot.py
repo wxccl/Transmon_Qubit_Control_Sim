@@ -72,10 +72,10 @@ for i, ax in enumerate(axes):
 first, second = axes
 first.set(xlim=(4695, 4705), ylim=(0, 0.58), ylabel="目标端平均非基态概率")
 first.set_title("A    五模校准前后", loc="left", pad=11)
-series(first, "original_5", "原参数", orange)
+series(first, "original_5", "表值作裸频", orange)
 series(first, "calibrated_5", "校准后", blue)
 first.legend(loc="upper right", frameon=False, fontsize=9.7, markerscale=2)
-second.set(xlim=(4696.5, 4699.6), ylim=(0.36, 0.535))
+second.set(xlim=(4696.5, 4699.6), ylim=(0.36, 0.53))
 second.set_title("B    共用校准参数，改变传输线模式数", loc="left", pad=11)
 series(second, "calibrated_3", "三模", teal)
 series(second, "calibrated_5", "五模", blue)
@@ -92,7 +92,9 @@ second.legend(
     fontsize=9,
     markerscale=2,
 )
-fig.text(0.045, 0.925, "源端激发时，目标端的驱动响应峰在哪里？", weight="bold", fontsize=16)
+fig.text(0.045, 0.925, "Duffing 模型   /   源端激发时的目标响应", weight="bold", fontsize=16)
 fig.text(0.046, 0.088, "空心圆为复算后的区间峰，图例数字为峰频（兆赫）。竖虚线为论文目标工作点 4698 兆赫。", fontsize=10.5)
-fig.text(0.046, 0.037, "同一电荷幅值，仅源端持续驱动，平均 0 至 6 微秒。点为实际计算值，右图放大了峰区。", fontsize=10, color="#496978")
+fig.text(
+    0.046, 0.037, "驱动强度 45 兆赫，仅源端持续驱动，平均 0 至 6 微秒。点为实际计算值，右图放大了峰区。", fontsize=10, color="#496978"
+)
 fig.savefig(D / "resonance.png", dpi=165, facecolor="white")

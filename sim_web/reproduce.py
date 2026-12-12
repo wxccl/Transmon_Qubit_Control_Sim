@@ -41,7 +41,11 @@ def main():
             (folder / "input.json").write_text(json.dumps(payload, indent=2), encoding="utf8")
             simulate(folder)
         report = json.loads((folder / "result.json").read_text(encoding="utf8"))
-        if report["input"] != payload or [m["model"] for m in report["models"]] != modes:
+        if (
+            report["version"] != settings.VERSION
+            or report["input"] != payload
+            or [m["model"] for m in report["models"]] != modes
+        ):
             raise ValueError(f"Incorrect configuration for {key}")
         for rec in report["models"]:
             tag = key + "_" + rec["model"]
@@ -54,6 +58,8 @@ def main():
                     "dimension",
                     "static",
                     "mean",
+                    "mean_p1",
+                    "mean_leak",
                     "count",
                     "overlap",
                     "norm_error",

@@ -12,7 +12,7 @@ function matchesProfile(tuned) {
 
 function profileName() {
   if (matchesProfile(true)) return "五模标定";
-  if (matchesProfile(false)) return "原始参数";
+  if (matchesProfile(false)) return "表值作裸频";
   return "自定义";
 }
 
@@ -44,8 +44,11 @@ function syncOptions() {
     ? "未定位峰时的演化频率"
     : "驱动频率";
   $("profile").textContent =
-    profileName() +
-    " · 充电能量和线路参数由电路模型推定。驱动端口电容用于换算电压，固定电荷幅值时单改该电容不会改变驱动强度。";
+    matchesProfile(true)
+      ? "仅拟合两个静态跃迁。驱动响应峰由扫频独立确定。"
+      : matchesProfile(false)
+        ? "将测量频率直接代作裸频率，用于检查耦合导致的频移。"
+        : "使用本页自定义参数，切换预设会覆盖编辑。";
   for (const id of ["tuned", "original"])
     $(id).setAttribute("aria-pressed", matchesProfile(id === "tuned"));
 }
@@ -176,6 +179,7 @@ function auditTable(res) {
     m.static.source_ghz.toFixed(6),
     m.static.source_alpha_mhz?.toFixed(3) ?? "—",
     m.static.target_alpha_mhz?.toFixed(3) ?? "—",
+    m.static.conditional_shift_khz?.toFixed(3) ?? "—",
     m.overlap.toFixed(5),
     m.front_agreement.toExponential(2),
   ]);
@@ -186,6 +190,7 @@ function auditTable(res) {
         "源基频 / GHz",
         "源非谐性 / MHz",
         "目标非谐性 / MHz",
+        "条件频移 / kHz",
         "初态重叠概率",
         "前沿概率最大核对差",
       ],
@@ -195,7 +200,7 @@ function auditTable(res) {
   card.append(
     element(
       "p",
-      "前沿核对比较短时直接积分与周期传播在共同检查点的结果。默认五模只校准两端基频。论文源端、目标端非谐性为 −237、−226 兆赫。",
+      "前沿核对比较短时直接积分与周期传播在共同检查点的结果。条件频移为源端激发与源端基态下目标跃迁之差。默认五模只校准两端基频。论文源端、目标端非谐性为 −237、−226 兆赫。",
       "hint resultnote",
     ),
   );
@@ -242,10 +247,11 @@ function auditTable(res) {
           "源端初态",
           s.initial === "excited" ? "耦合激发态 |10⟩" : "耦合基态 |00⟩",
         ],
-        ["端口电荷幅值", s.charge + " × 10⁻²¹ 库仑"],
+        ["源端驱动强度 / 相位", s.drive_mhz + " MHz / " + s.phase_deg + "°"],
         ["每端能级数 / 每模态数", s.levels + " / " + s.mode_states],
         ["联合上限 / 全场光子上限", s.joint + " / " + s.photons],
-        ["计算传输线模式的网格", s.cells + " 段"],
+        ["目标端独立驱动", "0 MHz"],
+        ["静态耦合与驱动", "保留反旋转项"],
       ],
     ),
   );
@@ -283,7 +289,7 @@ function auditTable(res) {
   card.append(
     element(
       "p",
-      "单位为兆赫。差值取模型减论文，耦合比较绝对值。表中第 16 模为外推，17、18 模缺少表列对照。模型耦合按当前工作点计算，论文耦合由避交叉拟合得到。",
+      "单位为兆赫。差值取模型减论文，耦合比较绝对值。表中第 16 模为外推，17、18 模缺少表列对照。使用输入的各模耦合，目标侧奇数模取负、偶数模取正。",
       "hint",
     ),
   );
@@ -291,7 +297,7 @@ function auditTable(res) {
     makeTable(
       ["部件", "参数", "本次输入", "单位"],
       schema.fields.map((f) => [
-        f.group,
+        /^\d+$/.test(f.group) ? "第 " + f.group + " 模" : f.group,
         f.label,
         res.input.device[f.key],
         f.unit || "无量纲",
@@ -401,7 +407,11 @@ function drawSpectrum(cv, res) {
       " 模　" +
       (closest.point.hz / 1e6).toFixed(6) +
       " MHz　平均概率 " +
-      closest.point.mean.toFixed(8);
+      closest.point.mean.toFixed(8) +
+      "　第一激发态 " +
+      closest.point.mean_p1.toFixed(7) +
+      "　高能级 " +
+      closest.point.mean_leak.toExponential(3);
   };
   cv.onpointerleave = () => {
     readout.textContent = "";

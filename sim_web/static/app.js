@@ -4,7 +4,7 @@ const pages = ["setup", "device", "results"];
 const titles = ["模拟参数", "器件固定参数", "模拟结果"];
 const descriptions = [
   "选择线路模式、准备初态，并设置施加在源端的微波驱动。",
-  "指定两端量子比特、耦合电容及传输线的物理参数。",
+  "设置两个非谐振子、每个线路模式的频率和两端的耦合强度。",
   "核对工作点与响应峰，查看目标端的演化及最初 4 纳秒。",
 ];
 const palette = { 3: "#087b69", 5: "#376ccc", 7: "#b3562b" };
@@ -154,11 +154,15 @@ function setupForms() {
     lo: 0.01,
     hi: 6,
   });
-  field($("drive-fields"), s, "charge", "端口电荷幅值", "10⁻²¹ C", {
+  field($("drive-fields"), s, "drive_mhz", "源端驱动强度", "MHz", {
     lo: 0,
-    hi: 50,
-    displayDigits: 10,
-    hint: "驱动端口电容与芯片端电压峰值的乘积。",
+    hi: 300,
+    hint: "源端余弦项系数，45 兆赫为测试值。",
+  });
+  field($("drive-fields"), s, "phase_deg", "驱动初相位", "°", {
+    lo: -360,
+    hi: 360,
+    hint: "零时刻开启并持续，目标端无直接驱动。",
   });
   field($("initial-field"), s, "initial", "系统初态", "", {
     string: true,
@@ -189,30 +193,82 @@ function setupForms() {
     [0, 1, 2, 3, 4],
     "所有线路模式合计允许的最多光子数。",
   );
-  selectInt(
-    $("numerics"),
-    "cells",
-    "求线路本征模的网格段数",
-    [512, 1024, 2048, 4096],
-    "该网格用于计算模式频率和耦合。",
-  );
+  for (const [name, values] of Object.entries(schema.presets)) {
+    const b = element("button", name);
+    b.onclick = () => {
+      cutoffKeys.forEach((key, i) => {
+        s[key] = values[i];
+        $("f-" + key).value = values[i];
+      });
+      alertUser("");
+      recap();
+    };
+    $("presets").append(b);
+  }
   $("tuned").onclick = () => setProfile(true);
   $("original").onclick = () => setProfile(false);
-  for (const group of new Set(schema.fields.map((f) => f.group))) {
+  for (const [group, hint] of [
+    [
+      "端点参数",
+      "裸频率是进入哈密顿量的频率，耦合后的跃迁频率在结果页给出。非谐系数为第二个跃迁频率减去第一个。",
+    ],
+    [
+      "传输线模式与耦合",
+      "按模式号直接输入。第 12–16 模默认取自补充表 S1，其中第 16 模为论文外推。第 17、18 模由本程序按第 12–15 模线性外推。目标端耦合自动按奇数取负、偶数取正。",
+    ],
+    [
+      "电压换算",
+      "只影响电压读数，不影响概率和峰频。4.36 微伏为目标端零点电压估计，未标定读出链。",
+    ],
+  ]) {
     const card = element("article", undefined, "card"),
-      head = element("div", undefined, "cardhead"),
-      grid = element("div", undefined, "formgrid");
+      head = element("div", undefined, "cardhead");
     head.append(element("h2", group));
-    card.append(head, grid);
-    for (const f of schema.fields.filter((f) => f.group === group))
-      field(grid, d, f.key, f.label, f.unit, {
-        lo: f.low,
-        hi: f.high,
-        displayDigits: 10,
-      });
+    card.append(head, element("p", hint, "note"));
+    const groups =
+      group === "传输线模式与耦合"
+        ? ["12", "13", "14", "15", "16", "17", "18"]
+        : [group];
+    for (const g of groups) {
+      const isMode = groups.length > 1;
+      const grid = element(
+        "div",
+        undefined,
+        isMode ? "formgrid mode-row" : "formgrid",
+      );
+      if (isMode) {
+        grid.dataset.index = g;
+        grid.append(
+          element(
+            "strong",
+            "第 " + g + " 模" + (+g >= 16 ? " *" : ""),
+            "mode-num",
+          ),
+        );
+      }
+      for (const f of schema.fields.filter((f) => f.group === g)) {
+        field(grid, d, f.key, f.label, f.unit, {
+          lo: f.low,
+          hi: f.high,
+          displayDigits: 10,
+        });
+        grid.lastElementChild
+          .querySelector("input")
+          .setAttribute(
+            "aria-label",
+            (isMode ? "第 " + g + " 模 " : "") + f.label,
+          );
+      }
+      card.append(grid);
+    }
+    if (groups.length > 1)
+      card.append(
+        element("p", "* 默认值含外推。浅灰行不参与本次计算。", "hint"),
+      );
     $("device-groups").append(card);
   }
 }
+const cutoffKeys = ["levels", "mode_states", "joint", "photons"];
 function dimension(m) {
   const max = Math.min(s.joint, s.photons);
   let n = Array(max + 1).fill(0);
@@ -236,11 +292,18 @@ function recap() {
   for (const key of Object.keys(schema.modes))
     $("mode-" + key).setAttribute("aria-pressed", s.modes.includes(key));
   $("recap").replaceChildren();
-  const delay =
-    ((d.coax_length_m * 0.01 * Math.sqrt(d.coax_epsilon_relative)) /
-      299792458) *
-      1e9 +
-    (d.source_CPW_delay_ns + d.target_CPW_delay_ns) * 0.001;
+  [...$("presets").children].forEach((b, i) =>
+    b.setAttribute(
+      "aria-pressed",
+      Object.values(schema.presets)[i].every((v, j) => s[cutoffKeys[j]] === v),
+    ),
+  );
+  const modes = new Set(s.modes.flatMap((k) => schema.modes[k]));
+  document
+    .querySelectorAll(".mode-row")
+    .forEach((row) =>
+      row.classList.toggle("inactive", !modes.has(Number(row.dataset.index))),
+    );
   const rows = [
     ["线路模型", s.modes.length ? s.modes.join(" / ") + " 模" : "尚未选择"],
     ["每端能级", s.levels + " 级"],
@@ -250,18 +313,20 @@ function recap() {
     ["标定预设", profileName()],
     ["演化时长", s.duration === null ? "—" : s.duration + " μs"],
     ["联合基维数", s.modes.map((k) => dimension(Number(k))).join(" / ") || "—"],
-    ["线路单程时间估算", Number.isFinite(delay) ? fmt(delay, 3) + " ns" : "—"],
+    ["仅驱动源端", s.drive_mhz === null ? "—" : s.drive_mhz + " MHz"],
   ];
   rows.forEach(([k, v]) => {
     const row = element("div");
     row.append(element("dt", k), element("dd", v));
     $("recap").append(row);
   });
-  const high = s.modes.some((k) => dimension(+k) > 400);
+  const high = s.modes.some((k) => dimension(+k) > schema.max_dim);
   $("cost").className = high ? "cost-warn" : "";
   $("cost").textContent = high
-    ? "当前选择超出 400 维交互上限。请下调数值截断。"
-    : "";
+    ? "当前选择超出维数上限。请下调数值截断。"
+    : s.sweep && s.modes.some((k) => dimension(+k) > 400)
+      ? "高维扫频耗时较长，可先用单频演化检查收敛。"
+      : "";
 }
 function valid(p) {
   const invalid = [...$(p).querySelectorAll("input,select")].find(
@@ -277,13 +342,13 @@ function valid(p) {
   }
   if (
     p === "setup" &&
-    (!s.modes.length || s.modes.some((k) => dimension(+k) > 400))
+    (!s.modes.length || s.modes.some((k) => dimension(+k) > schema.max_dim))
   ) {
     go(p);
     alertUser(
       !s.modes.length
         ? "请至少选择一种线路模式。"
-        : "单模型联合基维数须不超过 400，请调整截断。",
+        : "单模型联合基维数须不超过 1200，请调整截断。",
     );
     return false;
   }
@@ -316,7 +381,7 @@ async function start() {
       body: JSON.stringify({ simulation: s, device: d }),
     });
     job = data.id;
-    sessionStorage.setItem("quantum-latest", job);
+    sessionStorage.setItem("duffing-v3-latest", job);
     history.replaceState(null, "", "?run=" + job + "#device");
     tab = s.sweep ? "spectrum" : "probability";
     state = "running";
@@ -428,6 +493,8 @@ function renderResults() {
   const labels = {
     ...(sim.sweep ? { spectrum: "近共振频谱" } : {}),
     probability: "非基态概率",
+    first: "第一激发态",
+    leakage: "高能级泄漏",
     voltage: "电压包络",
     front_probability: "前沿概率差",
     front_voltage: "前沿电压差",
@@ -488,7 +555,7 @@ function renderResults() {
         ? "空心圈标出复算通过的峰，灰色虚线为论文工作点。放大时只显示选中模型的局部实算点，纵轴随之缩放。悬停可读取数值。"
         : tab.startsWith("front")
           ? "前 4 纳秒，逐点取驱动开启减关闭之差的绝对值并用对数显示。零值留空，有符号数据保存在下载文件中。"
-          : "每四个载波周期保存一组八相位观测。概率取组内平均，电压包络取目标节点电压的载波一次分量幅值。",
+          : "每四个载波周期保存一组八相位观测。概率取组内平均，非基态概率等于第一激发态概率与高能级泄漏之和。电压包络取局部电压估计的一次分量幅值。",
       "hint resultnote",
     ),
   );
@@ -501,9 +568,11 @@ function renderResults() {
   [
     "线路模型",
     "维数",
-    "全时段平均概率",
+    "平均非基态",
+    "平均第一激发态",
+    "平均高能级泄漏",
     "记录峰值概率",
-    "记录峰值电压（μV）",
+    "估算峰值电压（μV）",
     "最大范数漂移",
   ].forEach((x) => tr.append(element("th", x)));
   table.append(tr);
@@ -513,6 +582,8 @@ function renderResults() {
       m.model + " 模",
       m.dimension,
       fmt(m.mean),
+      fmt(m.mean_p1),
+      m.mean_leak.toExponential(3),
       fmt(m.max_probability),
       fmt(m.peak_voltage),
       m.norm_error.toExponential(2),
@@ -528,7 +599,7 @@ function renderResults() {
         (sim.initial === "excited"
           ? "按裸态重叠联合指认的源端激发本征态"
           : "耦合基态") +
-        "。有限模式投影下的无损演化，保留反旋转项。前沿图用于比较短时响应。",
+        "。有限模式投影下的无损演化，保留反旋转项。前沿图显示短时响应，有限驻波模式不能验证严格的传播时延。",
       "hint resultnote",
     ),
   );
@@ -630,7 +701,9 @@ function drawPlot() {
     top = 31,
     bottom = h - 43,
     front = tab.startsWith("front"),
-    prob = tab.includes("probability");
+    prob = ["probability", "front_probability", "first", "leakage"].includes(
+      tab,
+    );
   const data = result.models;
   let lo = Infinity,
     hi = -Infinity;
@@ -665,8 +738,12 @@ function drawPlot() {
         ? "概率差绝对值"
         : "电压差绝对值 / μV"
       : prob
-        ? "非基态概率"
-        : "电压包络 / μV",
+        ? {
+            probability: "非基态概率",
+            first: "第一激发态概率",
+            leakage: "第二及以上激发态概率",
+          }[tab]
+        : "估算电压包络 / μV",
     left,
     16,
   );
@@ -738,13 +815,15 @@ async function init() {
   route();
   try {
     schema = await api("/api/settings");
+    if (schema.version !== "duffing-v3")
+      throw Error("旧版服务，请重启新版工作台（端口 8792）。");
     s = structuredClone(schema.simulation);
     d = profileValues(true);
     const requested = new URLSearchParams(location.search).get("run");
     job =
       requested && /^[a-f0-9]{32}$/.test(requested)
         ? requested
-        : sessionStorage.getItem("quantum-latest");
+        : sessionStorage.getItem("duffing-v3-latest");
     if (job) {
       try {
         const st = await api("/api/runs/" + job + "/status");
@@ -760,7 +839,7 @@ async function init() {
         }
       } catch {
         job = null;
-        sessionStorage.removeItem("quantum-latest");
+        sessionStorage.removeItem("duffing-v3-latest");
       }
     }
     tab = s.sweep ? "spectrum" : "probability";
