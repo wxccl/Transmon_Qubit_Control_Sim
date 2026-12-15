@@ -1,5 +1,6 @@
 """Local UI server. Start with python sim_web/server.py --open."""
 import argparse
+from functools import lru_cache
 import json
 import re
 import subprocess
@@ -38,6 +39,43 @@ def home():
     return send_file(HERE / "static/index.html")
 
 
+STUDY = HERE.parent / "runs" / "steady_verified_v2"
+
+
+@app.get("/convergence/")
+def convergence():
+    response = send_file(HERE / "static" / "convergence.html")
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/convergence/<name>")
+def convergence_data(name):
+    if name not in {
+        "data.js",
+        "summary.csv",
+        "observations.csv",
+        "progress.json",
+        "protocol.json",
+        "results.zip",
+    }:
+        abort(404)
+    if not (STUDY / name).is_file():
+        abort(404)
+    response = send_file(STUDY / name, conditional=False, as_attachment=name.endswith((".csv", ".zip")))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@lru_cache(maxsize=1)
+def source_calibration():
+    from calibrate import calibration_report
+    from settings import BASE
+    from threadpoolctl import threadpool_limits
+    with threadpool_limits(limits=1):
+        return calibration_report(BASE, fit_source_alpha=True)
+
+
 @app.get("/api/settings")
 def settings():
     calibration = json.loads((HERE / "calibration.json").read_text(encoding="utf8"))
@@ -46,8 +84,10 @@ def settings():
         fields=FIELDS,
         modes=MODES,
         calibration=calibration,
+        source_calibration=source_calibration(),
         version=VERSION,
         max_dim=MAX_DIM,
+        convergence="/convergence/",
         presets=PRESETS,
     )
 
@@ -132,7 +172,7 @@ def output(rid, kind):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int, default=8792)
+    parser.add_argument("--port", type=int, default=8793)
     parser.add_argument("--open", action="store_true")
     args = parser.parse_args()
     if args.open:
@@ -140,7 +180,12 @@ if __name__ == "__main__":
         try:
             with build_opener(ProxyHandler({})).open(url + "api/settings", timeout=1) as existing:
                 settings_data = json.load(existing)
-            if settings_data.get("modes") == MODES and settings_data.get("version") == VERSION:
+            if (
+                settings_data.get("modes") == MODES
+                and settings_data.get("version") == VERSION
+                and settings_data.get("convergence") == "/convergence/"
+                and settings_data.get("source_calibration")
+            ):
                 webbrowser.open(url)
                 sys.exit(0)
         except (OSError, URLError, ValueError):

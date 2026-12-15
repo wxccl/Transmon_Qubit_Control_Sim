@@ -6,3 +6,5 @@ __pycache__/
 .pytest_cache/
 .vscode/
 .DS_Store
+sim_web/static/study_gpu.*
+sim_web/static/study_plus*

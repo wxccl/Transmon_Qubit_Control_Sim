@@ -170,7 +170,11 @@ def scan(model, settings, progress):
         report["tight_check"] = check
         report["tight_delta"] = abs(center["mean"] - report["max_mean"])
         report["sixteen_phase_mean"] = measure(model, stop, peak, phases=16, tight=True)["mean"]
-        if report["tight_delta"] > 1e-6 or max(p["mean"] for p in check) > center["mean"] + 1e-7:
+        report["phase_delta"] = abs(report["sixteen_phase_mean"] - center["mean"])
+        # A half-open time window may contain a partial last cycle.
+        # A phase test that changes the mean by more than 1e-6 cannot certify this peak.
+        if (report["phase_delta"] > 1e-6 or report["tight_delta"] > 1e-6
+                or max(p["mean"] for p in check) > center["mean"] + 1e-7):
             report["status"] = "unstable"
             report["peak_hz"] = None
     return report

@@ -998,3 +998,16 @@ progress {
     grid-template-columns: 1fr;
   }
 }
+
+nav a.study-link { color: #b5f1d9; }
+@media (max-width: 800px) {
+  nav {display:grid; grid-template-columns:repeat(4,minmax(0,1fr));}
+  nav a {justify-content:center;}
+}
+@media (max-width: 535px) {
+  nav .num {display:none;}
+  nav a {white-space:nowrap;padding-inline:0;font-size:12px;}
+}
+@media (max-width: 365px) {
+  nav {grid-template-columns:repeat(2,1fr);}
+}

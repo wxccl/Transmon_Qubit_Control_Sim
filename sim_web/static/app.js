@@ -206,6 +206,7 @@ function setupForms() {
     $("presets").append(b);
   }
   $("tuned").onclick = () => setProfile(true);
+  $("source-fit").onclick = () => setProfile("source");
   $("original").onclick = () => setProfile(false);
   for (const [group, hint] of [
     [
@@ -815,8 +816,8 @@ async function init() {
   route();
   try {
     schema = await api("/api/settings");
-    if (schema.version !== "duffing-v3")
-      throw Error("旧版服务，请重启新版工作台（端口 8792）。");
+    if (schema.version !== "duffing-v3" || !schema.source_calibration)
+      throw Error("旧版服务，请重启新版工作台（端口 8793）。");
     s = structuredClone(schema.simulation);
     d = profileValues(true);
     const requested = new URLSearchParams(location.search).get("run");

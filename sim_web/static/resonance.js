@@ -2,7 +2,8 @@
 
 function profileValues(tuned) {
   const values = Object.fromEntries(schema.fields.map((f) => [f.key, f.value]));
-  if (tuned) Object.assign(values, schema.calibration.parameters);
+  if (tuned === "source") Object.assign(values, schema.source_calibration.parameters);
+  else if (tuned) Object.assign(values, schema.calibration.parameters);
   return values;
 }
 
@@ -11,6 +12,7 @@ function matchesProfile(tuned) {
 }
 
 function profileName() {
+  if (matchesProfile("source")) return "加拟合源端非谐性";
   if (matchesProfile(true)) return "五模标定";
   if (matchesProfile(false)) return "表值作裸频";
   return "自定义";
@@ -43,14 +45,15 @@ function syncOptions() {
   document.querySelector('label[for="f-frequency"]').textContent = s.sweep
     ? "未定位峰时的演化频率"
     : "驱动频率";
-  $("profile").textContent =
-    matchesProfile(true)
-      ? "仅拟合两个静态跃迁。驱动响应峰由扫频独立确定。"
+  $("profile").textContent = matchesProfile("source")
+    ? "只作标定敏感性对照。五模基础配置另拟合源端非谐性到 −237 兆赫。目标端第二激发与双光子态混合，未强制拟合。"
+    : matchesProfile(true)
+      ? "仅拟合两条最低跃迁。五模基础配置耦合后源端非谐性约 −241.94 兆赫。"
       : matchesProfile(false)
         ? "将测量频率直接代作裸频率，用于检查耦合导致的频移。"
         : "使用本页自定义参数，切换预设会覆盖编辑。";
-  for (const id of ["tuned", "original"])
-    $(id).setAttribute("aria-pressed", matchesProfile(id === "tuned"));
+  for (const [id, mode] of [["tuned", true], ["original", false], ["source-fit", "source"]])
+    $(id).setAttribute("aria-pressed", matchesProfile(mode));
 }
 
 function makeTable(headers, rows) {

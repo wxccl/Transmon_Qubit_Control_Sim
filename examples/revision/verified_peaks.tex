@@ -1,0 +1,107 @@
+\documentclass[11pt,a4paper,fontset=fandol]{ctexart}
+\usepackage[left=18.5mm,right=18.5mm,top=17mm,bottom=19mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,array,graphicx,xcolor,hyperref}
+\setmainfont{Times New Roman}
+\setmonofont{Consolas}
+\definecolor{ink}{HTML}{17324B}
+\definecolor{teal}{HTML}{006C65}
+\definecolor{muted}{HTML}{435E73}
+\definecolor{rust}{HTML}{AA4220}
+\definecolor{paper}{HTML}{EBF5F4}
+\definecolor{edge}{HTML}{B0CBCB}
+\hypersetup{colorlinks=true,urlcolor=teal,linkcolor=teal,pdftitle={受驱稳态共振峰复核与代码修正}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5.4pt}
+\setlength{\tabcolsep}{5.5pt}
+\renewcommand{\arraystretch}{1.3}
+\linespread{1.19}
+\emergencystretch=1.8em
+\newcommand{\topic}[2]{\clearpage{\color{teal}\small\heiti #1}\hfill{\small\color{muted}超导电路模拟\quad / \quad 峰位复核\quad 2026.12.15}\par
+{\color{edge}\hrule height .7pt}\vspace{3.2mm}{\heiti\fontsize{19}{25}\selectfont #2}\par\vspace{1.5mm}}
+\newcommand{\subt}[1]{\par\vspace{1.5mm}{\heiti\large\color{teal}#1}\par}
+\newcommand{\hl}[1]{{\heiti\color{teal}#1}}
+\newcommand{\risk}[1]{{\heiti\color{rust}#1}}
+\newcommand{\note}[1]{\par{\color{muted}\small #1}\par}
+\newcommand{\info}[1]{\par\begingroup\setlength{\fboxsep}{9pt}\colorbox{paper}{\parbox{\dimexpr\linewidth-18pt}{#1}}\endgroup\par}
+\newcommand{\ct}[1]{\par\begingroup\centering #1\par\endgroup}
+\newcommand{\pp}{\overline P_{\mathrm{exc}}}
+\newcommand{\dds}{(d,L,K,B)}
+\newcommand{\file}[1]{\texttt{\detokenize{#1}}}
+\begin{document}
+\pagestyle{plain}\color{ink}
+\topic{01\quad 计算结果}{增加第 14 模后，目标端激发峰上移 356.922 千赫}
+\info{\hl{结论}\quad 在同一套器件输入下，单模与双模的峰位差远大于 10 千赫的判据。五模单独升高联合激发上限，峰位就能移动 176.838 千赫。现有证据不足以宣称模式数已收敛。}
+
+\subt{同为双模，选哪两个模式很重要}
+以下频率取自原扫频的候选峰。本次按实际编号重建并在原峰点复算。对比时两端各留 9 级，每模 10 态，联合上限 11，全场光子上限 9。$D$ 是截断后的量子态空间维数。
+\ct{\small\begin{tabular*}{.98\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+线路模式号 & $D$ & 峰位（兆赫） & 相对单模（千赫） & 平均非基态概率\\
+\midrule
+15 &340& 4698.788506 & 0 & 0.488861\\
+14、15 &1290&4699.145428 & $+356.922$ &0.489110\\
+15、25 &1290&4698.522046 & $-266.460$ &0.488817\\
+\bottomrule
+\end{tabular*}}
+两组双模相差 \hl{623.382 千赫}。新增第 14 模时，无驱动的目标跃迁频率已上移约 381.7 千赫。扣除静态位移，驱动峰相对该跃迁的变化约为 $-24.8$ 千赫。第 25 模依赖外推，只用来检查改变模式选择的影响。
+
+\subt{五模下，标定和截断的影响相互关联}
+固定第 12 至 16 模。两套标定均在首行完成，此后各列固定物理输入。原标定匹配两端的最低跃迁频率，另一次同时匹配源端非谐性。最后一列是后者减去前者。
+\ct{\small\begin{tabular*}{.99\linewidth}{@{\extracolsep{\fill}}llrrr@{}}
+\toprule
+$\dds$ & 改动 & 原标定（兆赫） & 加拟合（兆赫） & 差（千赫）\\
+\midrule
+$(4,4,4,2)$ & 基准 & 4698.150700 & 4698.411688 & $+260.988$\\
+$(5,4,4,2)$ & 每端级数 & 4698.150955 & 4698.419299 & $+268.344$\\
+$(4,4,5,2)$ & 联合上限 & 4697.973862 & 4698.137546 & $+163.684$\\
+$(4,4,4,3)$ & 全场光子 & 4698.113199 & 4698.156953 & $+43.754$\\
+$(5,4,5,3)$ & 三项同升 & 4698.118682 & 4698.062467 & $-56.215$\\
+\bottomrule
+\end{tabular*}}
+\note{$d$ 为每端能级数，$L$ 为每模态数，含真空。$K$ 限制两端能级序号与线路光子数之和，$B$ 限制所有线路模式的光子总数。$B=2$ 时，单独把 $L$ 从 4 改到 5 不会增加可用状态。}
+
+\hl{如何判断这十个峰？}\quad 每个候选均复算中心和左右各 1 千赫，共 30 个值。十个中心均高于左右邻点。表中保留原寻峰输出位数便于逐条核对，这项检验只支持局部峰值，不能证明绝对频率准确到赫兹。
+
+\subt{加密扫频能否找到不同的峰？}
+另取 $\dds=(4,4,4,2)$，在 4695 至 4705 兆赫从 201 点加密到 401 点，分别重新寻峰。下表频率均为兆赫。单模取第 15 模，双模取第 14、15 模。
+\ct{\small\begin{tabular*}{.99\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+模型 & 激发峰（201 点）& 激发峰（401 点）& 电压峰（401 点）& 电压谷（401 点）\\
+\midrule
+单模&4698.807170&4698.807170&4697.735724&4703.387005\\
+双模&4699.159730&4699.159730&4698.315446&4695.777498\\
+\bottomrule
+\end{tabular*}}
+\note{激发峰位置相同。首次双模寻谷相差 2 赫兹，谷值相对差约 0.0119\%，超过网格复核标准 0.01\%。缩小寻谷步长并复查相邻整数赫兹点后通过。这个小截断检查不能替代高截断全扫。}
+
+\topic{02\quad 方法与修正}{用相同的输入和判据，区分数值偏差与模型偏差}
+\subt{求解对象与测量定义}
+两端各用一个达芬非谐振子。$a_j$ 湮灭端点 $j$ 的一个激发，$b_m$ 湮灭线路模式 $m$ 的一个光子。令 $n_j=a_j^\dagger a_j$，$X(c)=c+c^\dagger$。取一致的振子相位约定，用普朗克常数 $h$ 除哈密顿量，把能量写成频率。
+\[
+\begin{aligned}
+H(t)/h={}&\sum_{j=s,t}\left[f_j n_j+\frac{\alpha_j}{2}n_j(n_j-1)\right]
++\sum_m f_m b_m^\dagger b_m\\
+&+\sum_{j,m} g_{jm}X(a_j)X(b_m)
++A\cos(2\pi f_d t)X(a_s).
+\end{aligned}
+\]
+$s,t$ 分别表示源端、目标端。$f_j$ 为耦合前的频率，$\alpha_j$ 为相邻跃迁频率之差。$g_{jm}$ 含驻波端点符号。只给源端施加 $A=45$ 兆赫的驱动，保留反旋转项。给定驱动频率 $f_d$，用局域弛豫与退相干求周期密度矩阵 $\rho$，周期 $T=1/f_d$。
+\[
+\pp(f_d)=\frac1T\int_0^T
+ \mathrm{Tr}\!\left[\rho(u)\big(I-|0_t\rangle\langle0_t|\big)\right]\,\mathrm du .
+\]
+这里把目标端所有激发态都计入，按 $\pp$ 寻峰。电压基频幅值的极值、无驱动跃迁频率和有限时长平均概率需分别求解。
+
+\subt{器件输入与校准范围}
+原标定以 4743 和 4698 兆赫为目标，得到裸频率 4742.550192 和 4697.072592 兆赫。原裸非谐性取 $-237$ 和 $-226$ 兆赫，耦合后源端偏低 4.939 兆赫。另一次拟合把源端裸非谐性调为 $-231.671416$ 兆赫。目标端第二激发态与所选本征态的重叠概率仅约 48\%，未将它强行用作拟合约束。
+
+源端与目标端的弛豫时间分别为 41.6、59.0 微秒，相干时间为 7.93、8.30 微秒。第 15 模寿命取 4.11 微秒，其余模式假设品质因数相同。局域耗散和模式外推仍需实验约束。
+
+\subt{代码修正与证据范围}
+\hl{已修正}\quad 通用入口曾把第 15、25 模换成默认第 14、15 模。原对照使用独立入口，本次复算支持保留原值。现按实际编号构造，核对参数、求解器及缓存内容。处理器与显卡统一拒绝不支持的初相位。加密时间网格后重新寻峰，优化运行时也执行验收。
+
+\hl{已复核}\quad 两组高截断双模的处理器与显卡在原峰点的概率差均小于 $4\times10^{-15}$。未对全部历史网格重新扫频。原单模、双模已有四次有效升档记录，五模仍缺完整验证。21 模高截断仅有静态结果，不能推断驱动峰收敛或已复现实验。
+
+\note{对照数据见 \file{examples/revision/peaks.csv}，逐点诊断见同目录 \file{recheck.json}。\\
+器件参考\quad \href{https://doi.org/10.1103/npr7-b7kq}{实验论文与补充材料}\quad 计算说明见 \file{STEADY_NOTES.md}。}
+\end{document}

@@ -24,17 +24,23 @@ def diagnostics(config, key):
     }
 
 
-def fit(base):
+def fit(base, *, fit_source_alpha=False):
+    """Fit the two first transitions. Optionally fit the unambiguous source anharmonicity too."""
+    keys = (*KEYS, "source_alpha_mhz") if fit_source_alpha else KEYS
+    labels = ("10", "01", "20") if fit_source_alpha else ("10", "01")
     def residual(x):
-        report = diagnostics({**base, **dict(zip(KEYS, x))}, "5")
-        if min(report["overlaps"][k] for k in ("10", "01")) < 0.8:
+        report = diagnostics({**base, **dict(zip(keys, x))}, "5")
+        if min(report["overlaps"][k] for k in labels) < 0.8:
             raise ValueError("Ambiguous dressed-state assignment in calibration")
-        return np.array([report[k] for k in OBS[:2]]) * 1000 - TARGET[:2]
+        pred = [report[k] * 1000 for k in OBS[:2]]
+        if fit_source_alpha:
+            pred.append(report["source_alpha_mhz"])
+        return np.array(pred) - TARGET[:len(keys)]
 
     solution = least_squares(
         residual,
-        [base[k] for k in KEYS],
-        bounds=([4] * 2, [5] * 2),
+        [base[k] for k in keys],
+        bounds=([4, 4, -400][:len(keys)], [5, 5, -50][:len(keys)]),
         x_scale="jac",
         diff_step=1e-5,
         xtol=1e-12,
@@ -43,7 +49,17 @@ def fit(base):
     )
     if not solution.success or np.max(abs(solution.fun)) > 1e-5:
         raise RuntimeError("Five-mode static calibration failed")
-    return dict(zip(KEYS, solution.x))
+    return dict(zip(keys, solution.x))
+
+
+def calibration_report(base, fit_source_alpha=False):
+    params = fit(base, fit_source_alpha=fit_source_alpha)
+    obs = diagnostics({**base, **params}, "5")
+    values = [obs[key] * (1000 if key.endswith("_ghz") else 1) for key in OBS]
+    return dict(parameters=params, fitted=list(OBS[:len(params)]),
+                residuals_mhz=dict(zip(OBS, np.subtract(values, TARGET))),
+                overlaps=obs["overlaps"],
+                ambiguous=[k for k in ("10", "01", "20", "02") if obs["overlaps"][k] < .8])
 
 
 def main():
