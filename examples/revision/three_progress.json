@@ -1,0 +1,27 @@
+{
+  "snapshot": "2026-12-17T10:43:57+08:00",
+  "complete_three_mode": 10,
+  "replayed_solves": 3106,
+  "incomplete_excluded": [
+    {
+      "case": {
+        "m": 3,
+        "d": 9,
+        "l": 8,
+        "k": 6,
+        "b": 7,
+        "ids": [
+          14,
+          15,
+          16
+        ],
+        "dim": 462,
+        "tag": "m3d9l8k6b7"
+      },
+      "grid_done": 201,
+      "grid_required": 201,
+      "solves": 231,
+      "missing_Hz": []
+    }
+  ]
+}

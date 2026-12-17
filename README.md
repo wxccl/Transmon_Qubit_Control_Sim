@@ -24,7 +24,9 @@ python -m venv .venv
 
 ## 三模开始的截断复核
 
-**单模、双模的收敛结论仅适用于各自的模式集合。三模尚未通过四次连续升档，五模暂无已证实的推荐截断。** [本轮结果和复算方法](THREE_FIRST.md) · [已复核配置快照](examples/revision/three_first.csv)
+**三模（5、6、7、5）及四组单参数对照已算完。** 包含这一基准时，每端级数、每模态数、联合上限、全场光子上限分别连续通过 **1、1、1、0** 次，均未达到 4 次。五模暂无已证实的推荐截断。
+
+[判据与结果](THREE_FIRST.md) · [已复核配置](examples/revision/three_first.csv) · [未完成频点](examples/revision/three_progress.json) · [逐点数据与复算代码](examples/revision/three_mode_snapshot.zip)
 
 ## 峰位复核
 

@@ -1,4 +1,4 @@
-"""Resume the frozen three-mode experiment. Increase iteration budget, never tolerance."""
+"""Resume the frozen three-mode experiment with damped fixed-point updates."""
 import os
 import subprocess
 import sys
@@ -7,7 +7,26 @@ import three_first as t
 from three_first import js, psutil, OUT, status
 
 BASE = (5, 6, 7, 5)
-STALLED = ("m3d9l8k6b7", 4698350000, 4)
+STALLED = ("m3d9l8k6b7", 4698400000, 4)
+
+
+def policy():
+    return dict(source=js.store.implementation("steady_relaxed.py"), scales=[.5, .25],
+                maxiter=1200, rtol=2e-12, first=list(STALLED))
+
+
+def verify_policy(folder):
+    spec = policy()
+    path = folder / "relaxation.json"
+    if path.exists():
+        js.expect(js.read(path) == spec, "different relaxation policy")
+    for point in (folder / "scans").glob("*/[0-9]*_*.json"):
+        value = js.read(point)["value"]
+        if "relaxation" in value:
+            js.expect(path.exists() and value["relaxation"] in spec["scales"] and
+                      value["relax_code"] == int(spec["source"][:12], 16) and
+                      value["maxiter"] == spec["maxiter"] and value["rtol"] == spec["rtol"],
+                      "unverified numerical update")
 
 
 def comparisons():
@@ -20,7 +39,7 @@ def comparisons():
 
 
 def recover(tag, h, n):
-    from steady_cuda import gpu_solve
+    from steady_relaxed import relaxed_solve
     folder = OUT / "scans" / tag
     c = js.read(folder / "basis.json")
     js.expect(js.root(c) == folder and c == js.case(*(c[k] for k in "mdlkb")), "bad basis")
@@ -30,15 +49,28 @@ def recover(tag, h, n):
         if dest.exists():
             return js.load_point(c, h, n)
         reasons = [js.read(f)["why"] for f in folder.glob(f"{h}_{n}.retry*")]
-        js.expect("periodic iteration" in reasons, "not a GPU iteration failure")
-        status("iteration_retry", case=c, hz=h, phases=n, maxiter=18000)
+        continuation = tag == STALLED[0] and n == 4 and h in js.GRID and h > STALLED[1]
+        js.expect(continuation or "periodic iteration" in reasons, "not a GPU iteration failure")
+        spec = policy()
+        js.assert_frozen(OUT / "relaxation.json", spec)
+        while psutil.virtual_memory().percent >= 60:
+            time.sleep(5)
+        status("iteration_retry", case=c, hz=h, phases=n, maxiter=spec["maxiter"],
+               grid_done=sum((folder / f"{x}_4.json").exists() for x in js.GRID))
         js.store.memory_guard(c, n)
         started = time.time()
-        tol = 2e-12
-        row = gpu_solve(js.get_model(c), h, n, rtol=tol, maxiter=18000)
+        tol = spec["rtol"]
+        for scale in spec["scales"]:
+            try:
+                row = relaxed_solve(js.get_model(c), h, n, scale=scale, rtol=tol, maxiter=spec["maxiter"])
+                break
+            except ArithmeticError as exc:
+                if str(exc) != "periodic iteration" or scale == spec["scales"][-1]:
+                    raise
         js.check(row, h, n, c)
         js.expect(row["coherent_residual"] < 2e-9, "propagator error")
-        row.update(seconds=time.time()-started, gpu=1, rtol=tol, maxiter=18000)
+        row.update(seconds=time.time()-started, gpu=1, rtol=tol, maxiter=spec["maxiter"],
+                   relaxation=scale, relax_code=int(spec["source"][:12], 16))
         key = js.store.identity(c, js.CONFIG, js.Loss(), h, n, True)
         js.expect(not dest.exists(), "concurrent point")
         js.dump(dest, js.store.wrap(row, key))
@@ -53,9 +85,13 @@ def worker():
     js.assert_frozen(OUT / "campaign.json", dict(windows=[list(x) for x in t.WINDOWS],
                      modes=js.MODE_ORDER, physics=js.physics(),
                      code={f:js.store.implementation(f) for f in ("three_first.py","joint_accept.py")}))
-    if (OUT / "scans" / STALLED[0] / "basis.json").exists():
-        if list((OUT / "scans" / STALLED[0]).glob("4698350000_4.retry*")):
-            recover(*STALLED)
+    verify_policy(OUT)
+    stalled = OUT / "scans" / STALLED[0]
+    if any(stalled.glob(f"{STALLED[1]}_4.retry*")) or (OUT / "relaxation.json").exists():
+        if (stalled / "basis.json").exists() and not (stalled / "result.json").exists():
+            for h in js.GRID:
+                if h >= STALLED[1]:
+                    recover(STALLED[0], h, 4)
     while True:
         try:
             # These additional controls are NOT evidence for the high-window gate.

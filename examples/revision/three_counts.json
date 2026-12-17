@@ -1,38 +1,140 @@
 {
-  "complete_scans": 5,
+  "complete_scans": 10,
   "baseline": [
     5,
     6,
     7,
     5
   ],
-  "baseline_present": false,
+  "baseline_present": true,
   "including_baseline": {
     "d": {
-      "longest": 0,
-      "pairs": []
+      "longest": 1,
+      "pairs": [
+        {
+          "start": [
+            5,
+            6,
+            7,
+            5
+          ],
+          "stop": [
+            6,
+            6,
+            7,
+            5
+          ],
+          "passed": true,
+          "shift_hz": -7
+        }
+      ]
     },
     "L": {
-      "longest": 0,
-      "pairs": []
+      "longest": 1,
+      "pairs": [
+        {
+          "start": [
+            5,
+            5,
+            7,
+            5
+          ],
+          "stop": [
+            5,
+            6,
+            7,
+            5
+          ],
+          "passed": true,
+          "shift_hz": 399
+        }
+      ]
     },
     "K": {
-      "longest": 0,
-      "pairs": []
+      "longest": 1,
+      "pairs": [
+        {
+          "start": [
+            5,
+            6,
+            7,
+            5
+          ],
+          "stop": [
+            5,
+            6,
+            8,
+            5
+          ],
+          "passed": true,
+          "shift_hz": -1554
+        }
+      ]
     },
     "B": {
       "longest": 0,
-      "pairs": []
+      "pairs": [
+        {
+          "start": [
+            5,
+            6,
+            7,
+            5
+          ],
+          "stop": [
+            5,
+            6,
+            7,
+            6
+          ],
+          "passed": false,
+          "shift_hz": -6240
+        }
+      ]
     }
   },
   "across_backgrounds_separately": {
     "d": {
-      "longest": 0,
-      "pairs": []
+      "longest": 1,
+      "pairs": [
+        {
+          "start": [
+            5,
+            6,
+            7,
+            5
+          ],
+          "stop": [
+            6,
+            6,
+            7,
+            5
+          ],
+          "passed": true,
+          "shift_hz": -7
+        }
+      ]
     },
     "L": {
-      "longest": 0,
-      "pairs": []
+      "longest": 1,
+      "pairs": [
+        {
+          "start": [
+            5,
+            5,
+            7,
+            5
+          ],
+          "stop": [
+            5,
+            6,
+            7,
+            5
+          ],
+          "passed": true,
+          "shift_hz": 399
+        }
+      ]
     },
     "K": {
       "longest": 1,
@@ -68,12 +170,45 @@
           ],
           "passed": true,
           "shift_hz": -1054
+        },
+        {
+          "start": [
+            5,
+            6,
+            7,
+            5
+          ],
+          "stop": [
+            5,
+            6,
+            8,
+            5
+          ],
+          "passed": true,
+          "shift_hz": -1554
         }
       ]
     },
     "B": {
       "longest": 0,
-      "pairs": []
+      "pairs": [
+        {
+          "start": [
+            5,
+            6,
+            7,
+            5
+          ],
+          "stop": [
+            5,
+            6,
+            7,
+            6
+          ],
+          "passed": false,
+          "shift_hz": -6240
+        }
+      ]
     }
   }
 }

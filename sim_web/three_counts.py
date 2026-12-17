@@ -38,10 +38,10 @@ def counts(data, reference=None):
     return answer
 
 
-def result():
+def result(directory=None):
     data = {}
-    for row in rows():
-        if row[0] != 3:
+    for row in (rows() if directory is None else rows(directory)):
+        if row[0] != 3 or not row[15]:
             continue
         s = tuple(row[2:6])
         r = js.read_result(js.case(3,*s))
